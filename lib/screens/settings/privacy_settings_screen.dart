@@ -5,7 +5,8 @@ import 'package:in_sreerajp_imgvidgal/core/routing/app_router.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 
-/// Screen for privacy settings: hiding screen content and the vault.
+/// Screen for privacy settings: hiding screen content, starting videos
+/// muted, and the vault.
 ///
 /// Backup and the permission list have their own cards on the settings hub.
 class PrivacySettingsScreen extends ConsumerWidget {
@@ -15,6 +16,9 @@ class PrivacySettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final protectAll = ref.watch(
       appSettingsProvider.select((s) => s.protectAllScreens),
+    );
+    final startMuted = ref.watch(
+      appSettingsProvider.select((s) => s.startVideosMuted),
     );
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
@@ -52,6 +56,20 @@ class PrivacySettingsScreen extends ConsumerWidget {
                     onChanged: (value) => ref
                         .read(appSettingsProvider.notifier)
                         .setProtectAllScreens(value),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  SwitchListTile(
+                    secondary: iconBox(Icons.volume_off_outlined),
+                    title: Text(
+                      l10n.labelStartVideosMuted,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(l10n.descStartVideosMuted),
+                    isThreeLine: true,
+                    value: startMuted,
+                    onChanged: (value) => ref
+                        .read(appSettingsProvider.notifier)
+                        .setStartVideosMuted(value),
                   ),
                   const Divider(height: 1, indent: 16, endIndent: 16),
                   ListTile(

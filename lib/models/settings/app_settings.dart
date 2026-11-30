@@ -43,6 +43,13 @@ class AppSettings {
   /// modify the files first. Vault deletes ignore this and always shred.
   final bool secureDelete;
 
+  /// Whether a video opens with its sound off.
+  ///
+  /// Off by default. Meant for people who do not want a clip opened by
+  /// mistake to play out loud around others. The mute button in the player
+  /// turns the sound on for that visit to the viewer.
+  final bool startVideosMuted;
+
   const AppSettings({
     this.theme = ThemePreference.system,
     this.localeCode,
@@ -50,6 +57,7 @@ class AppSettings {
     this.confirmDestructive = true,
     this.protectAllScreens = false,
     this.secureDelete = false,
+    this.startVideosMuted = false,
   });
 
   /// What a phone that has never opened the Settings screen uses.
@@ -63,6 +71,7 @@ class AppSettings {
     bool? confirmDestructive,
     bool? protectAllScreens,
     bool? secureDelete,
+    bool? startVideosMuted,
   }) {
     return AppSettings(
       theme: theme ?? this.theme,
@@ -73,6 +82,7 @@ class AppSettings {
       confirmDestructive: confirmDestructive ?? this.confirmDestructive,
       protectAllScreens: protectAllScreens ?? this.protectAllScreens,
       secureDelete: secureDelete ?? this.secureDelete,
+      startVideosMuted: startVideosMuted ?? this.startVideosMuted,
     );
   }
 
@@ -84,6 +94,7 @@ class AppSettings {
       'confirmDestructive': confirmDestructive,
       'protectAllScreens': protectAllScreens,
       'secureDelete': secureDelete,
+      'startVideosMuted': startVideosMuted,
     };
   }
 
@@ -109,6 +120,10 @@ class AppSettings {
         defaults.protectAllScreens,
       ),
       secureDelete: _parseBool(raw['secureDelete'], defaults.secureDelete),
+      startVideosMuted: _parseBool(
+        raw['startVideosMuted'],
+        defaults.startVideosMuted,
+      ),
     );
   }
 
@@ -148,7 +163,8 @@ class AppSettings {
         other.gridColumns == gridColumns &&
         other.confirmDestructive == confirmDestructive &&
         other.protectAllScreens == protectAllScreens &&
-        other.secureDelete == secureDelete;
+        other.secureDelete == secureDelete &&
+        other.startVideosMuted == startVideosMuted;
   }
 
   @override
@@ -159,5 +175,6 @@ class AppSettings {
     confirmDestructive,
     protectAllScreens,
     secureDelete,
+    startVideosMuted,
   );
 }

@@ -182,6 +182,22 @@ void main() {
       expect(settings.secureDelete, isFalse);
     });
 
+    test('start videos muted is off by default and survives a round trip', () {
+      expect(AppSettings.defaults.startVideosMuted, isFalse);
+
+      const on = AppSettings(startVideosMuted: true);
+      expect(AppSettings.fromJson(on.toJson()), on);
+      expect(AppSettings.defaults.copyWith(startVideosMuted: true), on);
+      expect(on == AppSettings.defaults, isFalse);
+    });
+
+    test('a start videos muted value of the wrong type falls back to off', () {
+      final settings = AppSettings.fromJson(<String, Object?>{
+        'startVideosMuted': 1,
+      });
+      expect(settings.startVideosMuted, isFalse);
+    });
+
     test('anything that is not a map gives the defaults', () {
       expect(AppSettings.fromJson(null), AppSettings.defaults);
       expect(AppSettings.fromJson('not settings'), AppSettings.defaults);

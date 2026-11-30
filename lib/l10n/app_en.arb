@@ -3737,7 +3737,7 @@
   "@helpTopicViewerOverview": {
     "description": "Overview of viewer help topic"
   },
-  "helpTopicViewerSteps": "• Double-tap or pinch to zoom into fine details.\n• Swipe down to dismiss and return to the timeline.\n• Swipe up to view the EXIF metadata drawer (camera, exposure, resolution, location).\n• While watching video: swipe up/down on left for brightness, on right for volume, or swipe horizontally to seek.",
+  "helpTopicViewerSteps": "• Double-tap or pinch to zoom into fine details.\n• Swipe down to dismiss and return to the timeline.\n• Swipe up to view the EXIF metadata drawer (camera, exposure, resolution, location).\n• While watching video: swipe up/down on left for brightness, on right for phone volume, or swipe horizontally to seek.\n• Use the speaker button to mute or unmute, and the slider next to it to change the phone volume.",
   "@helpTopicViewerSteps": {
     "description": "Steps for viewer help topic"
   },
@@ -5716,5 +5716,25 @@
   "errorVaultDeleteFailed": "Nothing could be deleted",
   "@errorVaultDeleteFailed": {
     "description": "Every item of a delete-for-good failed"
+  },
+  "tooltipMute": "Mute",
+  "@tooltipMute": {
+    "description": "Tooltip for the video player button that turns the clip sound off"
+  },
+  "tooltipUnmute": "Unmute",
+  "@tooltipUnmute": {
+    "description": "Tooltip for the video player button that turns the clip sound back on"
+  },
+  "tooltipVolume": "Volume",
+  "@tooltipVolume": {
+    "description": "Accessibility label for the slider that sets the phone media volume in the video player"
+  },
+  "labelStartVideosMuted": "Start videos muted",
+  "@labelStartVideosMuted": {
+    "description": "Privacy settings switch title: open videos with the sound off"
+  },
+  "descStartVideosMuted": "Videos open with the sound off, so a clip opened by mistake does not play out loud. Tap the speaker button to turn the sound on.",
+  "@descStartVideosMuted": {
+    "description": "Privacy settings switch description for starting videos muted"
   }
 }

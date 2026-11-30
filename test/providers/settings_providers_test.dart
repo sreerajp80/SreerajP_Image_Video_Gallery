@@ -48,6 +48,17 @@ void main() {
       expect(service.saved.single.theme, ThemePreference.amoled);
     });
 
+    test('start videos muted is kept and written through', () async {
+      final container = containerWith();
+
+      await container
+          .read(appSettingsProvider.notifier)
+          .setStartVideosMuted(true);
+
+      expect(container.read(appSettingsProvider).startVideosMuted, isTrue);
+      expect(service.saved.single.startVideosMuted, isTrue);
+    });
+
     test('a language change is kept and written through', () async {
       final container = containerWith();
 

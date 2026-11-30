@@ -496,7 +496,7 @@ service. Channel names live in `AppConstants`.
 | Channel (`in.sreerajp.imgvidgal/…`) | Purpose |
 |---|---|
 | `mediastore` | Query, insert, update and delete MediaStore rows; `secureDeleteMedia` writes over files before deleting them; `deleteConfirmInfo` says whether Android will show its own delete prompt (Android 11+ with "Manage media" off), so the app shows its own "Delete permanently?" dialog only when Android will not; `openManageMediaSettings` opens Android's "Media management apps" page |
-| `playback` | Screen brightness, media volume and keep-awake for the video player |
+| `playback` | Screen brightness, media volume and keep-awake for the video player. The phone's media volume backs the volume slider and the right-side drag in both the gallery and the vault player (`mediaVolumeProvider`); mute only silences the clip (`videoMuteProvider`) |
 | `imagetools` | Native image encode/decode for conversion |
 | `videotools` | Trim, frame grab and GIF export |
 | `hashtools` | Fast SHA-256 and perceptual hashes |

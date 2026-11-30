@@ -43,6 +43,12 @@ class PlaybackState {
   /// Player output volume from 0.0 to 1.0.
   final double volume;
 
+  /// Whether the clip's sound is switched off by the mute button.
+  ///
+  /// Kept apart from [volume] so unmuting brings the sound straight back.
+  /// The phone's own media volume is never touched by mute.
+  final bool isMuted;
+
   /// Why playback failed, or [PlaybackError.none].
   final PlaybackError error;
 
@@ -55,6 +61,7 @@ class PlaybackState {
     this.duration = Duration.zero,
     this.speed = AppConstants.defaultPlaybackSpeed,
     this.volume = 1.0,
+    this.isMuted = false,
     this.error = PlaybackError.none,
   });
 
@@ -94,6 +101,7 @@ class PlaybackState {
     Duration? duration,
     double? speed,
     double? volume,
+    bool? isMuted,
     PlaybackError? error,
   }) {
     return PlaybackState(
@@ -105,6 +113,7 @@ class PlaybackState {
       duration: duration ?? this.duration,
       speed: speed ?? this.speed,
       volume: volume ?? this.volume,
+      isMuted: isMuted ?? this.isMuted,
       error: error ?? this.error,
     );
   }
@@ -122,6 +131,7 @@ class PlaybackState {
           duration == other.duration &&
           speed == other.speed &&
           volume == other.volume &&
+          isMuted == other.isMuted &&
           error == other.error;
 
   @override
@@ -134,6 +144,7 @@ class PlaybackState {
     duration,
     speed,
     volume,
+    isMuted,
     error,
   );
 }

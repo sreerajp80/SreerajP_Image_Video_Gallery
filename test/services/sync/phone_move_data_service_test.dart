@@ -77,6 +77,7 @@ void main() {
           'confirmDestructive',
           'protectAllScreens',
           'secureDelete',
+          'startVideosMuted',
         });
       },
     );

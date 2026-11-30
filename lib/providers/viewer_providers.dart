@@ -7,6 +7,7 @@ import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/playback_state.dart';
 import 'package:in_sreerajp_imgvidgal/providers/album_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/trash_providers.dart';
 import 'package:in_sreerajp_imgvidgal/services/device/screen_settings_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/media/exif_reader_service.dart';
@@ -173,10 +174,16 @@ class VideoPlaybackController extends StateNotifier<PlaybackState> {
 
   /// Loads the clip and starts playing it.
   ///
-  /// A file that cannot be opened or decoded ends in an error state that the
-  /// player draws as a message. It never throws at the widget.
-  Future<void> initialize({bool autoPlay = true}) async {
+  /// With [startMuted] the sound is off before the first frame plays, so not
+  /// even a short burst is heard. A file that cannot be opened or decoded
+  /// ends in an error state that the player draws as a message. It never
+  /// throws at the widget.
+  Future<void> initialize({
+    bool autoPlay = true,
+    bool startMuted = false,
+  }) async {
     if (_controller != null) return;
+    if (startMuted) state = state.copyWith(isMuted: true);
 
     final uri = _item.uri;
     if (uri == null || uri.isEmpty) {
@@ -193,6 +200,7 @@ class VideoPlaybackController extends StateNotifier<PlaybackState> {
         return;
       }
 
+      if (state.isMuted) await controller.setVolume(0);
       controller.addListener(_onControllerTick);
       state = state.copyWith(
         isInitialized: true,
@@ -300,13 +308,17 @@ class VideoPlaybackController extends StateNotifier<PlaybackState> {
     state = state.copyWith(isLooping: next);
   }
 
-  /// Sets the clip volume between 0 and 1.
-  Future<void> setVolume(double volume) async {
+  /// Turns the clip's sound off or back on.
+  ///
+  /// Only the clip's own volume changes; the phone's media volume stays where
+  /// the user left it. Called before the clip is ready, it is remembered and
+  /// applied when loading finishes.
+  Future<void> setMuted(bool muted) async {
+    if (_disposed) return;
+    state = state.copyWith(isMuted: muted);
     final controller = _controller;
     if (controller == null || !state.isReady) return;
-    final clamped = volume.isNaN ? 0.0 : volume.clamp(0.0, 1.0);
-    await controller.setVolume(clamped);
-    state = state.copyWith(volume: clamped);
+    await controller.setVolume(muted ? 0 : 1);
   }
 
   @override
@@ -327,5 +339,91 @@ final videoPlaybackControllerProvider = StateNotifierProvider.autoDispose
         item: item,
         speedService: ref.watch(playbackSpeedServiceProvider),
         frameStepService: ref.watch(frameStepServiceProvider),
+      );
+    });
+
+/// Whether videos play without sound during this visit to a viewer.
+///
+/// It starts from the "Start videos muted" setting each time a viewer opens,
+/// and then follows the mute button. One choice covers every clip in the
+/// visit, so swiping to the next video keeps it muted until the user unmutes.
+class VideoMuteController extends StateNotifier<bool> {
+  VideoMuteController({required bool startMuted}) : super(startMuted);
+
+  /// Flips between muted and not muted.
+  void toggle() => state = !state;
+
+  /// Sets the mute choice directly.
+  void setMuted(bool muted) => state = muted;
+
+  /// Called whenever the user changes the phone volume from the player.
+  ///
+  /// Turning the volume up while muted also unmutes. Otherwise the user would
+  /// raise the volume and still hear nothing.
+  void onVolumeChanged(double volume) {
+    if (state && volume > 0) state = false;
+  }
+}
+
+/// The mute choice of the open viewer. The viewer screen watches it so it
+/// lives exactly as long as the viewer does.
+final videoMuteProvider =
+    StateNotifierProvider.autoDispose<VideoMuteController, bool>((ref) {
+      // Read, not watch: changing the setting must not reset a viewer that
+      // is already open.
+      final startMuted = ref.read(
+        appSettingsProvider.select((s) => s.startVideosMuted),
+      );
+      return VideoMuteController(startMuted: startMuted);
+    });
+
+/// The phone's media volume, from 0.0 to 1.0, as the player shows it.
+///
+/// This is the device-wide music stream, so it can make a clip louder than
+/// the clip's own volume ever could. It is there for phones whose volume
+/// buttons are broken. Every call is best effort: a phone that refuses a
+/// change keeps playing.
+class MediaVolumeController extends StateNotifier<double> {
+  final ScreenSettingsService _service;
+
+  MediaVolumeController({required ScreenSettingsService service})
+    : _service = service,
+      super(1.0);
+
+  /// Reads the phone volume again, for example after the hardware buttons
+  /// may have changed it. Returns the value it read.
+  Future<double> refresh() async {
+    try {
+      final value = _clamp(await _service.getVolume());
+      if (mounted) state = value;
+      return value;
+    } catch (error) {
+      AppLogger.warning('Media volume could not be read', error: error);
+      return state;
+    }
+  }
+
+  /// Sets the phone volume, clamped to 0.0 to 1.0.
+  Future<void> setVolume(double volume) async {
+    final value = _clamp(volume);
+    if (mounted) state = value;
+    try {
+      await _service.setVolume(value);
+    } catch (error) {
+      AppLogger.warning('Media volume could not be set', error: error);
+    }
+  }
+
+  static double _clamp(double value) {
+    if (value.isNaN) return 0;
+    return value.clamp(0.0, 1.0);
+  }
+}
+
+/// The phone's media volume for the open player.
+final mediaVolumeProvider =
+    StateNotifierProvider.autoDispose<MediaVolumeController, double>((ref) {
+      return MediaVolumeController(
+        service: ref.watch(screenSettingsServiceProvider),
       );
     });

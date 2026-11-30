@@ -2958,7 +2958,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpTopicViewerSteps =>
-      '• Double-tap or pinch to zoom into fine details.\n• Swipe down to dismiss and return to the timeline.\n• Swipe up to view the EXIF metadata drawer (camera, exposure, resolution, location).\n• While watching video: swipe up/down on left for brightness, on right for volume, or swipe horizontally to seek.';
+      '• Double-tap or pinch to zoom into fine details.\n• Swipe down to dismiss and return to the timeline.\n• Swipe up to view the EXIF metadata drawer (camera, exposure, resolution, location).\n• While watching video: swipe up/down on left for brightness, on right for phone volume, or swipe horizontally to seek.\n• Use the speaker button to mute or unmute, and the slider next to it to change the phone volume.';
 
   @override
   String get helpTopicViewerTips =>
@@ -4539,4 +4539,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorVaultDeleteFailed => 'Nothing could be deleted';
+
+  @override
+  String get tooltipMute => 'Mute';
+
+  @override
+  String get tooltipUnmute => 'Unmute';
+
+  @override
+  String get tooltipVolume => 'Volume';
+
+  @override
+  String get labelStartVideosMuted => 'Start videos muted';
+
+  @override
+  String get descStartVideosMuted =>
+      'Videos open with the sound off, so a clip opened by mistake does not play out loud. Tap the speaker button to turn the sound on.';
 }

@@ -5089,7 +5089,7 @@ abstract class AppLocalizations {
   /// Steps for viewer help topic
   ///
   /// In en, this message translates to:
-  /// **'• Double-tap or pinch to zoom into fine details.\n• Swipe down to dismiss and return to the timeline.\n• Swipe up to view the EXIF metadata drawer (camera, exposure, resolution, location).\n• While watching video: swipe up/down on left for brightness, on right for volume, or swipe horizontally to seek.'**
+  /// **'• Double-tap or pinch to zoom into fine details.\n• Swipe down to dismiss and return to the timeline.\n• Swipe up to view the EXIF metadata drawer (camera, exposure, resolution, location).\n• While watching video: swipe up/down on left for brightness, on right for phone volume, or swipe horizontally to seek.\n• Use the speaker button to mute or unmute, and the slider next to it to change the phone volume.'**
   String get helpTopicViewerSteps;
 
   /// Tips for viewer help topic
@@ -7521,6 +7521,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing could be deleted'**
   String get errorVaultDeleteFailed;
+
+  /// Tooltip for the video player button that turns the clip sound off
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get tooltipMute;
+
+  /// Tooltip for the video player button that turns the clip sound back on
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get tooltipUnmute;
+
+  /// Accessibility label for the slider that sets the phone media volume in the video player
+  ///
+  /// In en, this message translates to:
+  /// **'Volume'**
+  String get tooltipVolume;
+
+  /// Privacy settings switch title: open videos with the sound off
+  ///
+  /// In en, this message translates to:
+  /// **'Start videos muted'**
+  String get labelStartVideosMuted;
+
+  /// Privacy settings switch description for starting videos muted
+  ///
+  /// In en, this message translates to:
+  /// **'Videos open with the sound off, so a clip opened by mistake does not play out loud. Tap the speaker button to turn the sound on.'**
+  String get descStartVideosMuted;
 }
 
 class _AppLocalizationsDelegate

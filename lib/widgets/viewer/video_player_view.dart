@@ -78,6 +78,11 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
       _notifier.pause();
       _setKeepScreenOn(false);
     }
+    // The hardware buttons may have moved the phone volume while the controls
+    // were hidden, so the slider reads it again each time they appear.
+    if (!oldWidget.showControls && widget.showControls) {
+      _volume.refresh();
+    }
   }
 
   @override
@@ -90,9 +95,24 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
   VideoPlaybackController get _notifier =>
       ref.read(videoPlaybackControllerProvider(widget.item).notifier);
 
+  MediaVolumeController get _volume => ref.read(mediaVolumeProvider.notifier);
+
+  VideoMuteController get _mute => ref.read(videoMuteProvider.notifier);
+
+  /// Sets the phone volume from the slider or the drag.
+  Future<void> _changeVolume(double value) async {
+    _mute.onVolumeChanged(value);
+    await _volume.setVolume(value);
+  }
+
   Future<void> _initialize() async {
     if (!mounted) return;
-    await _notifier.initialize(autoPlay: widget.isActive);
+    await _notifier.initialize(
+      autoPlay: widget.isActive,
+      startMuted: ref.read(videoMuteProvider),
+    );
+    if (!mounted) return;
+    await _volume.refresh();
     if (!mounted) return;
     await _setKeepScreenOn(true);
   }
@@ -124,7 +144,7 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
         case VideoGestureKind.brightness:
           _gestureLevel = await _getBrightness();
         case VideoGestureKind.volume:
-          _gestureLevel = state.volume;
+          _gestureLevel = await _volume.refresh();
         case VideoGestureKind.seek:
           _seekTarget = state.position;
         case VideoGestureKind.none:
@@ -146,7 +166,7 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
           currentLevel: _gestureLevel,
           deltaY: details.delta.dy,
         );
-        await _notifier.setVolume(next);
+        await _changeVolume(next);
         if (mounted) setState(() => _gestureLevel = next);
       case VideoGestureKind.seek:
         final next = gestures.applySeekDrag(
@@ -176,6 +196,14 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
         .controller;
     final frameStep = ref.watch(frameStepServiceProvider);
     final gestures = ref.watch(videoGestureServiceProvider);
+    final phoneVolume = ref.watch(mediaVolumeProvider);
+
+    // One mute choice covers every clip in the viewer, so a clip already on
+    // screen follows the button as soon as it changes.
+    ref.listen<bool>(
+      videoMuteProvider,
+      (_, muted) => _notifier.setMuted(muted),
+    );
 
     return GestureDetector(
       onTap: widget.onTap,
@@ -223,6 +251,9 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
                   onToggleLoop: _notifier.toggleLooping,
                   onSpeedSelected: _notifier.setSpeed,
                   onSeek: _notifier.seekTo,
+                  phoneVolume: phoneVolume,
+                  onToggleMute: _mute.toggle,
+                  onVolumeChanged: _changeVolume,
                 ),
               ),
           ],

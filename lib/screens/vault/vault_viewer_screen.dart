@@ -7,8 +7,10 @@ import 'package:in_sreerajp_imgvidgal/core/errors/app_exception.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/vault_item.dart';
 import 'package:in_sreerajp_imgvidgal/providers/vault_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/viewer_providers.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/vault/secure_screen.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/vault/vault_auto_lock_scope.dart';
+import 'package:in_sreerajp_imgvidgal/widgets/viewer/video_volume_controls.dart';
 import 'package:video_player/video_player.dart';
 
 /// Shows one item from inside the vault.
@@ -136,6 +138,14 @@ class _VaultViewerScreenState extends ConsumerState<VaultViewerScreen> {
     }
 
     await controller.setLooping(false);
+    // Muted before the first frame when "Start videos muted" is on, so no
+    // sound plays even for a moment.
+    if (ref.read(videoMuteProvider)) await controller.setVolume(0);
+    if (!mounted) {
+      await controller.dispose();
+      _shredWorkingFile();
+      return;
+    }
     setState(() {
       _item = item;
       _videoController = controller;
@@ -227,26 +237,35 @@ class _VaultViewerScreenState extends ConsumerState<VaultViewerScreen> {
   static const String _errorTampered = 'tampered';
 }
 
-/// The clip, with a play control and a seek bar.
+/// The clip, with a play control, a seek bar, and the shared mute button
+/// and phone-volume slider.
 ///
 /// Deliberately simple. The full player with its gestures and speed control
 /// belongs to the gallery viewer; putting it here would mean threading a vault
 /// working file through providers meant for indexed media, and every one of
 /// those paths is one more place a decrypted path could be held onto.
-class _VaultVideoView extends StatefulWidget {
+class _VaultVideoView extends ConsumerStatefulWidget {
   final VideoPlayerController controller;
 
   const _VaultVideoView({required this.controller});
 
   @override
-  State<_VaultVideoView> createState() => _VaultVideoViewState();
+  ConsumerState<_VaultVideoView> createState() => _VaultVideoViewState();
 }
 
-class _VaultVideoViewState extends State<_VaultVideoView> {
+class _VaultVideoViewState extends ConsumerState<_VaultVideoView> {
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onTick);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(mediaVolumeProvider.notifier).refresh();
+    });
+  }
+
+  Future<void> _changeVolume(double value) async {
+    ref.read(videoMuteProvider.notifier).onVolumeChanged(value);
+    await ref.read(mediaVolumeProvider.notifier).setVolume(value);
   }
 
   @override
@@ -264,6 +283,13 @@ class _VaultVideoViewState extends State<_VaultVideoView> {
     final l10n = AppLocalizations.of(context)!;
     final controller = widget.controller;
     final value = controller.value;
+    final muted = ref.watch(videoMuteProvider);
+    final phoneVolume = ref.watch(mediaVolumeProvider);
+
+    // Only the clip's own volume follows mute; the phone volume is the slider.
+    ref.listen<bool>(videoMuteProvider, (_, isMuted) {
+      controller.setVolume(isMuted ? 0 : 1);
+    });
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -280,6 +306,13 @@ class _VaultVideoViewState extends State<_VaultVideoView> {
           onPressed: () =>
               value.isPlaying ? controller.pause() : controller.play(),
           icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow),
+        ),
+        VideoVolumeControls(
+          isMuted: muted,
+          volume: phoneVolume,
+          enabled: value.isInitialized,
+          onToggleMute: ref.read(videoMuteProvider.notifier).toggle,
+          onVolumeChanged: _changeVolume,
         ),
       ],
     );

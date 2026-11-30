@@ -4,6 +4,7 @@ import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/playback_state.dart';
 import 'package:in_sreerajp_imgvidgal/providers/viewer_providers.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/video/playback_speed_service.dart';
+import 'package:in_sreerajp_imgvidgal/widgets/viewer/video_volume_controls.dart';
 
 /// The control bar under a playing clip.
 ///
@@ -21,6 +22,11 @@ class VideoControlsBar extends ConsumerWidget {
   final ValueChanged<double> onSpeedSelected;
   final ValueChanged<Duration> onSeek;
 
+  /// The phone's media volume, from 0.0 to 1.0.
+  final double phoneVolume;
+  final VoidCallback onToggleMute;
+  final ValueChanged<double> onVolumeChanged;
+
   const VideoControlsBar({
     super.key,
     required this.state,
@@ -32,6 +38,9 @@ class VideoControlsBar extends ConsumerWidget {
     required this.onToggleLoop,
     required this.onSpeedSelected,
     required this.onSeek,
+    required this.phoneVolume,
+    required this.onToggleMute,
+    required this.onVolumeChanged,
   });
 
   @override
@@ -168,6 +177,15 @@ class VideoControlsBar extends ConsumerWidget {
                           ),
                         ],
                       ),
+                    ),
+                  ),
+                  Flexible(
+                    child: VideoVolumeControls(
+                      isMuted: state.isMuted,
+                      volume: phoneVolume,
+                      enabled: state.isReady,
+                      onToggleMute: onToggleMute,
+                      onVolumeChanged: onVolumeChanged,
                     ),
                   ),
                 ],

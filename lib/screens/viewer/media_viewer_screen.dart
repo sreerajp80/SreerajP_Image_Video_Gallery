@@ -493,6 +493,10 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    // Held for the whole visit, so the mute choice carries from one video to
+    // the next even when photos sit between them. A listen, not a watch, so a
+    // tap on mute does not rebuild the whole viewer.
+    ref.listen<bool>(videoMuteProvider, (_, _) {});
     final externalItem = ref.watch(externalMediaItemProvider(widget.mediaId));
     final singleItemAsync = ref.watch(mediaItemProvider(widget.mediaId));
     final singleItem = externalItem ?? singleItemAsync.value;

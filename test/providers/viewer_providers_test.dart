@@ -6,6 +6,8 @@ import 'package:in_sreerajp_imgvidgal/providers/album_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/trash_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/viewer_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
+import 'package:in_sreerajp_imgvidgal/models/settings/app_settings.dart';
 import 'package:in_sreerajp_imgvidgal/repositories/database/database_helper.dart';
 import 'package:in_sreerajp_imgvidgal/repositories/database/media_dao.dart';
 import 'package:in_sreerajp_imgvidgal/repositories/media_repository.dart';
@@ -204,5 +206,113 @@ void main() {
       expect((await mediaDao.getMediaItemById('image-1'))!.isTrash, isFalse);
       expect(container.read(trashRevisionProvider), 2);
     });
+  });
+
+  group('videoMuteProvider', () {
+    ProviderContainer muteContainer({required bool startMuted}) {
+      final container = ProviderContainer(
+        overrides: <Override>[
+          appSettingsProvider.overrideWith(
+            (ref) => AppSettingsNotifier(
+              service: () async => throw UnimplementedError(),
+              initial: AppSettings(startVideosMuted: startMuted),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Held like the viewer screen holds it, for the whole visit.
+      container.listen<bool>(videoMuteProvider, (_, _) {});
+      return container;
+    }
+
+    test('starts with sound when the setting is off', () {
+      final container = muteContainer(startMuted: false);
+      expect(container.read(videoMuteProvider), isFalse);
+    });
+
+    test('starts muted when the setting is on', () {
+      final container = muteContainer(startMuted: true);
+      expect(container.read(videoMuteProvider), isTrue);
+    });
+
+    test('the button flips it, and the choice stays for the visit', () {
+      final container = muteContainer(startMuted: true);
+      final mute = container.read(videoMuteProvider.notifier);
+
+      mute.toggle();
+      expect(container.read(videoMuteProvider), isFalse);
+      // Another clip in the same visit reads the same choice.
+      expect(container.read(videoMuteProvider), isFalse);
+
+      mute.toggle();
+      expect(container.read(videoMuteProvider), isTrue);
+    });
+
+    test('turning the volume up while muted unmutes', () {
+      final container = muteContainer(startMuted: true);
+      container.read(videoMuteProvider.notifier).onVolumeChanged(0.4);
+      expect(container.read(videoMuteProvider), isFalse);
+    });
+
+    test('turning the volume to zero does not unmute', () {
+      final container = muteContainer(startMuted: true);
+      container.read(videoMuteProvider.notifier).onVolumeChanged(0);
+      expect(container.read(videoMuteProvider), isTrue);
+    });
+
+    test('changing the setting does not reset a viewer already open', () async {
+      final container = muteContainer(startMuted: true);
+      container.read(videoMuteProvider.notifier).setMuted(false);
+
+      // The save fails in this test; the notifier swallows that by design.
+      await container
+          .read(appSettingsProvider.notifier)
+          .setStartVideosMuted(false);
+      await container
+          .read(appSettingsProvider.notifier)
+          .setStartVideosMuted(true);
+      expect(container.read(videoMuteProvider), isFalse);
+    });
+  });
+
+  group('VideoPlaybackController mute', () {
+    VideoPlaybackController controller() {
+      final notifier = VideoPlaybackController(
+        item: videoItem(),
+        speedService: const PlaybackSpeedService(),
+        frameStepService: const FrameStepService(),
+      );
+      addTearDown(notifier.dispose);
+      return notifier;
+    }
+
+    test('starts not muted', () {
+      expect(controller().state.isMuted, isFalse);
+    });
+
+    test('a mute set before the clip loads is remembered', () async {
+      final notifier = controller();
+      await notifier.setMuted(true);
+      expect(notifier.state.isMuted, isTrue);
+
+      await notifier.setMuted(false);
+      expect(notifier.state.isMuted, isFalse);
+    });
+
+    test(
+      'a clip that cannot load still keeps the start-muted choice',
+      () async {
+        final notifier = VideoPlaybackController(
+          item: videoItem().copyWith(uri: ''),
+          speedService: const PlaybackSpeedService(),
+          frameStepService: const FrameStepService(),
+        );
+        addTearDown(notifier.dispose);
+
+        await notifier.initialize(startMuted: true);
+        expect(notifier.state.isMuted, isTrue);
+      },
+    );
   });
 }
