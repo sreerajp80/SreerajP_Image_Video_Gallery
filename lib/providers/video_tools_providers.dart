@@ -60,7 +60,9 @@ final videoClipInfoProvider = FutureProvider.autoDispose
       try {
         return await ref
             .watch(videoToolsChannelProvider)
-            .readClipInfo(item.path);
+            // Read through the content uri: a path read is refused for
+            // shared folders on Android 10.
+            .readClipInfo(item.path, uri: item.uri);
       } on VideoToolsException {
         return VideoClipInfo.unknown;
       }
@@ -80,7 +82,14 @@ class FramePreviewRequest {
   final String path;
   final int positionMs;
 
-  const FramePreviewRequest({required this.path, required this.positionMs});
+  /// The clip's `content://` uri, read through on Android 10.
+  final String? uri;
+
+  const FramePreviewRequest({
+    required this.path,
+    required this.positionMs,
+    this.uri,
+  });
 
   @override
   bool operator ==(Object other) =>
@@ -88,10 +97,11 @@ class FramePreviewRequest {
       other is FramePreviewRequest &&
           runtimeType == other.runtimeType &&
           path == other.path &&
+          uri == other.uri &&
           positionMs == other.positionMs;
 
   @override
-  int get hashCode => Object.hash(path, positionMs);
+  int get hashCode => Object.hash(path, uri, positionMs);
 }
 
 /// The frame under the scrubber, or null when it cannot be read.
@@ -102,6 +112,7 @@ final framePreviewProvider = FutureProvider.autoDispose
             .watch(videoFrameServiceProvider)
             .previewFrame(
               sourcePath: request.path,
+              sourceUri: request.uri,
               positionMs: request.positionMs,
             );
       } on VideoToolsException {
@@ -240,11 +251,13 @@ class VideoToolsController extends StateNotifier<AsyncValue<VideoJobOutcome?>> {
     required String sourcePath,
     required int positionMs,
     required ImageOutputFormat format,
+    String? sourceUri,
   }) async {
     state = const AsyncValue<VideoJobOutcome?>.loading();
     try {
       final result = await _frameService.saveFrame(
         sourcePath: sourcePath,
+        sourceUri: sourceUri,
         positionMs: positionMs,
         format: format,
       );
@@ -261,12 +274,14 @@ class VideoToolsController extends StateNotifier<AsyncValue<VideoJobOutcome?>> {
     required String sourcePath,
     required GifExportOptions options,
     required int clipDurationMs,
+    String? sourceUri,
   }) async {
     state = const AsyncValue<VideoJobOutcome?>.loading();
     _reportProgress(const VideoJobProgress(done: 0, total: 0));
     try {
       final result = await _gifService.export(
         sourcePath: sourcePath,
+        sourceUri: sourceUri,
         options: options,
         clipDurationMs: clipDurationMs,
         onProgress: (done, total) {
@@ -289,11 +304,13 @@ class VideoToolsController extends StateNotifier<AsyncValue<VideoJobOutcome?>> {
     required String sourcePath,
     required TrimRange range,
     required int clipDurationMs,
+    String? sourceUri,
   }) async {
     state = const AsyncValue<VideoJobOutcome?>.loading();
     try {
       final result = await _trimService.trim(
         sourcePath: sourcePath,
+        sourceUri: sourceUri,
         range: range,
         clipDurationMs: clipDurationMs,
       );

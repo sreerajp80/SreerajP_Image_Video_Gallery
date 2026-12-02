@@ -164,6 +164,43 @@ void main() {
       },
     );
 
+    test(
+      'on Android 10+ a camera clip goes back into its own folder',
+      () async {
+        channel.mediaStoreMode = true;
+
+        final result = await service.trim(
+          sourcePath: '/storage/emulated/0/DCIM/Camera/VID_1.mp4',
+          sourceUri: 'content://media/external/video/media/7',
+          range: const TrimRange(startMs: 1000, endMs: 4000),
+          clipDurationMs: 8000,
+        );
+
+        expect(
+          channel.requestedUris.single,
+          'content://media/external/video/media/7',
+        );
+        expect(channel.lastTrimFolder, 'DCIM/Camera');
+        expect(channel.lastTrimName, 'VID_1_trim1.mp4');
+        expect(channel.lastTrimMimeType, 'video/mp4');
+        // The path is the one the platform reports, not the reserved one.
+        expect(result.path, '/storage/emulated/0/DCIM/Camera/VID_1_trim1.mp4');
+      },
+    );
+
+    test('a clip in Download goes to the copies folder', () async {
+      channel.mediaStoreMode = true;
+
+      await service.trim(
+        sourcePath: '/storage/emulated/0/Download/clip.3gp',
+        range: const TrimRange(startMs: 0, endMs: 3000),
+        clipDurationMs: 8000,
+      );
+
+      expect(channel.lastTrimFolder, AppConstants.outputFallbackDirectory);
+      expect(channel.lastTrimMimeType, 'video/3gpp');
+    });
+
     test('a platform failure is reported rather than swallowed', () async {
       final source = await writeClip('CLIP_6.mp4');
       channel.failTrim = true;

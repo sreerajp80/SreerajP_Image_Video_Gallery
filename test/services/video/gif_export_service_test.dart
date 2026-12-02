@@ -125,6 +125,25 @@ void main() {
       expect(await File(source).readAsBytes(), before);
     });
 
+    test('every frame is read through the clip\'s content uri', () async {
+      final source = await writeClip('CLIP_URI.mp4');
+
+      await service.export(
+        sourcePath: source,
+        sourceUri: 'content://media/external/video/media/9',
+        options: const GifExportOptions(
+          frameRate: 5,
+          range: TrimRange(startMs: 0, endMs: 600),
+        ),
+        clipDurationMs: 5000,
+      );
+
+      expect(channel.requestedUris, isNotEmpty);
+      expect(channel.requestedUris.toSet(), <String?>{
+        'content://media/external/video/media/9',
+      });
+    });
+
     test('the planned times are what the platform is asked for', () async {
       final source = await writeClip('CLIP_2.mp4');
 

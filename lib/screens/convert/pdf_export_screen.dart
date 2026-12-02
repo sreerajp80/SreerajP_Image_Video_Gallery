@@ -5,6 +5,7 @@ import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/providers/convert_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/timeline_providers.dart';
+import 'package:in_sreerajp_imgvidgal/models/convert/pdf_export_failure.dart';
 import 'package:in_sreerajp_imgvidgal/models/convert/pdf_export_result.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/convert/pdf_image_picker_grid.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/convert/pdf_options_panel.dart';
@@ -118,18 +119,18 @@ class _PdfExportScreenState extends ConsumerState<PdfExportScreen> {
     );
   }
 
-  /// Turns the picked ids back into file paths, in page order, and exports.
+  /// Turns the picked ids back into photos, in page order, and exports.
   void _export(List<MediaItem> all, List<String> selectedIds) {
     final byId = <String, MediaItem>{for (final item in all) item.id: item};
-    final paths = <String>[
+    final items = <MediaItem>[
       for (final id in selectedIds)
-        if (byId[id] != null) byId[id]!.path,
+        if (byId[id] != null) byId[id]!,
     ];
-    if (paths.isEmpty) return;
+    if (items.isEmpty) return;
 
     ref
         .read(pdfExportControllerProvider.notifier)
-        .export(imagePaths: paths, options: ref.read(pdfExportOptionsProvider));
+        .export(items: items, options: ref.read(pdfExportOptionsProvider));
   }
 
   /// Turns the export result into a message, once per finished export.
@@ -159,8 +160,16 @@ class _PdfExportScreenState extends ConsumerState<PdfExportScreen> {
           ref.read(pdfExportControllerProvider.notifier).clear();
           ref.read(pdfSelectionProvider.notifier).clear();
         },
-        error: (_, _) {
-          messenger.showSnackBar(SnackBar(content: Text(l10n.errorPdfFailed)));
+        error: (error, _) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                error is PdfNothingReadableException
+                    ? l10n.errorPdfNothingReadable
+                    : l10n.errorPdfFailed,
+              ),
+            ),
+          );
           ref.read(pdfExportControllerProvider.notifier).clear();
         },
       );

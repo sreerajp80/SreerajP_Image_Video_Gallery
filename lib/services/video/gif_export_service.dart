@@ -75,11 +75,16 @@ class GifExportService {
   ///
   /// [onProgress] is called after each frame is pulled, so the screen can
   /// show how far along the export is.
+  ///
+  /// [sourceUri] is the clip's `content://` uri; Android reads the frames
+  /// through it, which is the only way that works for shared folders on
+  /// Android 10.
   Future<GifExportResult> export({
     required String sourcePath,
     required GifExportOptions options,
     required int clipDurationMs,
     void Function(int done, int total)? onProgress,
+    String? sourceUri,
   }) async {
     final times = _planner.plan(
       options: options,
@@ -95,6 +100,7 @@ class GifExportService {
         frames.add(
           await _channel.grabFrame(
             path: sourcePath,
+            uri: sourceUri,
             positionMs: times[index],
             maxSide: options.effectiveMaxSide,
           ),

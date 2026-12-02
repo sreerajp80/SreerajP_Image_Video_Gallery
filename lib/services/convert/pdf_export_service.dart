@@ -1,7 +1,7 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/models/convert/pdf_export_failure.dart';
+import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/convert/conversion_request.dart';
 import 'package:in_sreerajp_imgvidgal/models/convert/pdf_export_options.dart';
 import 'package:in_sreerajp_imgvidgal/models/convert/resize_spec.dart';
@@ -15,11 +15,21 @@ import 'package:in_sreerajp_imgvidgal/models/convert/pdf_export_result.dart';
 
 // Moved to models so the UI can use it without importing a service (G46).
 export 'package:in_sreerajp_imgvidgal/models/convert/pdf_export_result.dart';
+export 'package:in_sreerajp_imgvidgal/models/convert/pdf_export_failure.dart';
 
 /// Thrown when no PDF could be produced at all.
 final class PdfExportException extends FeatureException {
   const PdfExportException(super.message, {super.cause});
 }
+
+/// Reads a photo's original bytes, or null when it cannot be read or is
+/// over [maxBytes].
+///
+/// In the app this is `MediaRepository.readOriginalBytes`, which reads the
+/// item's `content://` uri through MediaStore. A plain read by path is
+/// refused for shared folders on Android 10.
+typedef PdfPageReader =
+    Future<Uint8List?> Function(MediaItem item, {required int maxBytes});
 
 /// Builds a PDF document from a list of photos.
 ///
@@ -31,33 +41,36 @@ final class PdfExportException extends FeatureException {
 /// export, because one damaged file in a long selection should not cost the
 /// user the other nineteen pages.
 class PdfExportService {
+  final PdfPageReader _readPage;
   final FormatConversionService _conversionService;
   final PdfLayoutService _layoutService;
   final OutputNamingService _namingService;
 
   PdfExportService({
+    required PdfPageReader readPage,
     FormatConversionService? conversionService,
     PdfLayoutService layoutService = const PdfLayoutService(),
     OutputNamingService namingService = const OutputNamingService(),
-  }) : _conversionService = conversionService ?? FormatConversionService(),
+  }) : _readPage = readPage,
+       _conversionService = conversionService ?? FormatConversionService(),
        _layoutService = layoutService,
        _namingService = namingService;
 
-  /// Exports [imagePaths] as one PDF beside the first of them.
+  /// Exports [items], in page order, as one PDF named after the first.
   ///
   /// [onProgress] is called after each photo is prepared, so the screen can
   /// show how far along the export is.
   Future<PdfExportResult> export({
-    required List<String> imagePaths,
+    required List<MediaItem> items,
     required PdfExportOptions options,
     void Function(int done, int total)? onProgress,
   }) async {
-    if (imagePaths.isEmpty) {
+    if (items.isEmpty) {
       throw const PdfExportException('No photos were chosen');
     }
 
-    final chosen = imagePaths
-        .take(_layoutService.pageCount(imagePaths.length))
+    final chosen = items
+        .take(_layoutService.pageCount(items.length))
         .toList(growable: false);
 
     final prepared = <_PreparedPage>[];
@@ -74,12 +87,15 @@ class PdfExportService {
     }
 
     if (prepared.isEmpty) {
-      throw const PdfExportException('None of the chosen photos could be read');
+      throw const PdfNothingReadableException(
+        'None of the chosen photos could be read',
+      );
     }
 
     final bytes = await _buildDocument(prepared, options);
     final file = await _namingService.saveBytes(
-      sourcePath: chosen.first,
+      // Only names the file (and, on Android 9 and older, picks its folder).
+      sourcePath: chosen.first.path,
       suffix: AppConstants.pdfOutputSuffix,
       extension: 'pdf',
       bytes: bytes,
@@ -95,21 +111,22 @@ class PdfExportService {
 
   /// Reads one photo and turns it into a page-ready JPEG.
   ///
-  /// Returns null when the file is missing, too big, or unreadable. Every
+  /// Returns null when the photo is missing, too big, or unreadable. Every
   /// failure here is expected rather than exceptional, so it is swallowed
   /// and reported as a skip.
   Future<_PreparedPage?> _preparePage(
-    String path,
+    MediaItem item,
     PdfExportOptions options,
   ) async {
     try {
-      final file = File(path);
-      if (!await file.exists()) return null;
+      // Checked before reading, so a huge file is never loaded at all.
+      if (!_namingService.isConvertibleSize(item.size)) return null;
 
-      final length = await file.length();
-      if (!_namingService.isConvertibleSize(length)) return null;
-
-      final sourceBytes = await file.readAsBytes();
+      final sourceBytes = await _readPage(
+        item,
+        maxBytes: AppConstants.convertMaxSourceBytes,
+      );
+      if (sourceBytes == null || sourceBytes.isEmpty) return null;
       final encoded = await _conversionService.convert(
         sourceBytes: sourceBytes,
         request: ConversionRequest(

@@ -489,4 +489,134 @@ void main() {
       expect(pipeline.encode(image, RenderFormat.jpeg, 500), isNotEmpty);
     });
   });
+
+  group('prepareSource', () {
+    test('shrinks a big photo so the longest side fits', () {
+      final small = pipeline.prepareSource(
+        encodeSource(width: 400, height: 200),
+        100,
+      );
+      final decoded = img.decodeImage(small)!;
+
+      expect(decoded.width, 100);
+      expect(decoded.height, 50);
+    });
+
+    test('hands back a photo that is already small, untouched', () {
+      final source = encodeSource();
+
+      expect(identical(pipeline.prepareSource(source, 1080), source), isTrue);
+    });
+
+    test('keeps transparency by writing a PNG', () {
+      final small = pipeline.prepareSource(
+        encodeSource(width: 400, height: 200),
+        100,
+      );
+
+      expect(img.findDecoderForData(small), isA<img.PngDecoder>());
+    });
+
+    test('writes a JPEG for a photo with no transparency', () {
+      final opaque = img.encodeJpg(
+        img.Image(width: 400, height: 200),
+        quality: 90,
+      );
+      final small = pipeline.prepareSource(opaque, 100);
+
+      expect(img.findDecoderForData(small), isA<img.JpegDecoder>());
+    });
+
+    test('throws ImageRenderException on bytes that are not a photo', () {
+      expect(
+        () => pipeline.prepareSource(Uint8List.fromList([1, 2, 3]), 100),
+        throwsA(isA<ImageRenderException>()),
+      );
+    });
+  });
+
+  group('renderFilterThumbnails', () {
+    test('makes one small picture per preset, in order', () {
+      final presets = [
+        for (final id in FilterPresetId.values) FilterPreset(id: id),
+      ];
+      final pictures = pipeline.renderFilterThumbnails(
+        encodeSource(width: 400, height: 200),
+        40,
+        presets,
+      );
+
+      expect(pictures, hasLength(presets.length));
+      final first = img.decodeImage(pictures.first)!;
+      expect(first.width, 40);
+      expect(first.height, 20);
+    });
+
+    test('mono picture is grey while the original keeps its colour', () {
+      final pictures = pipeline.renderFilterThumbnails(
+        encodeSource(),
+        80,
+        const [FilterPreset(), FilterPreset(id: FilterPresetId.mono)],
+      );
+
+      final original = img.decodeImage(pictures[0])!.getPixel(5, 5);
+      final mono = img.decodeImage(pictures[1])!.getPixel(5, 5);
+
+      // The top-left quarter is red.
+      expect(original.r, greaterThan(original.g + 100));
+      expect((mono.r - mono.g).abs(), lessThan(12));
+      expect((mono.g - mono.b).abs(), lessThan(12));
+    });
+  });
+
+  group('fast pixel loop', () {
+    // The same colours in a plain 8-bit image (fast byte loop) and a float
+    // image (the general per-pixel loop).
+    List<img.Image> twins() {
+      final fast = img.Image(width: 16, height: 16);
+      final slow = img.Image(width: 16, height: 16, format: img.Format.float32);
+      for (var y = 0; y < 16; y++) {
+        for (var x = 0; x < 16; x++) {
+          final r = x * 16, g = y * 16, b = (x * y) % 256;
+          fast.setPixelRgb(x, y, r, g, b);
+          slow.setPixelRgb(x, y, r, g, b);
+        }
+      }
+      return [fast, slow];
+    }
+
+    for (final id in FilterPresetId.values) {
+      test('${id.name} gives the same pixels on both loops', () {
+        final images = twins();
+        final session = EditSession(
+          mediaId: 'm',
+          filter: FilterPreset(id: id, intensity: 0.8),
+          tone: const ToneAdjustments(exposure: 0.1, vibrance: 0.2),
+        );
+
+        final fast = pipeline.applyToneAndFilter(images[0], session);
+        final slow = pipeline.applyToneAndFilter(images[1], session);
+
+        for (var y = 0; y < 16; y++) {
+          for (var x = 0; x < 16; x++) {
+            final a = fast.getPixel(x, y);
+            final b = slow.getPixel(x, y);
+            expect(
+              [a.r, a.g, a.b],
+              [b.r.round(), b.g.round(), b.b.round()],
+              reason: 'pixel $x,$y',
+            );
+          }
+        }
+      });
+    }
+
+    test('toRgba gives 4 bytes per pixel in R, G, B, A order', () {
+      final image = img.Image(width: 2, height: 1);
+      image.setPixelRgb(0, 0, 10, 20, 30);
+      image.setPixelRgb(1, 0, 40, 50, 60);
+
+      expect(pipeline.toRgba(image), [10, 20, 30, 255, 40, 50, 60, 255]);
+    });
+  });
 }

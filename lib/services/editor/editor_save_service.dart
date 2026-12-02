@@ -2,7 +2,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/vault/restore_target_rules.dart';
 import 'package:in_sreerajp_imgvidgal/core/storage/atomic_saver.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/media_store_channel.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/media_store_publisher.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/image_render_pipeline.dart';
 import 'package:path/path.dart' as p;
 import 'package:in_sreerajp_imgvidgal/core/errors/app_exception.dart';
@@ -20,10 +23,29 @@ final class EditorSaveException extends FeatureException {
 ///
 /// This is where the non-destructive promise is actually kept. The original
 /// path is only ever read, never opened for writing and never deleted. The
-/// copy goes next to it under a versioned name, written through
-/// [AtomicSaver] so a failure part way through leaves nothing behind.
+/// copy goes next to it under a versioned name.
+///
+/// On Android 10 and newer the copy is added through MediaStore, because
+/// Android 10 refuses a plain file write into shared folders such as
+/// `DCIM/Camera`. The bytes are staged in the app's own temp folder first and
+/// that staged file is always removed afterwards. On Android 9 and older,
+/// which have no MediaStore folders, the copy is written with [AtomicSaver]
+/// so a failure part way through leaves nothing behind.
 class EditorSaveService {
-  const EditorSaveService();
+  /// Null only for callers that just need [isEditableSize] or the naming
+  /// rule; [saveCopy] then uses the plain file write.
+  final MediaStoreChannel? _mediaStore;
+
+  /// Where staged copies are written before MediaStore takes them.
+  final Directory Function() _stagingRoot;
+
+  const EditorSaveService({
+    MediaStoreChannel? mediaStore,
+    Directory Function() stagingRoot = _systemTemp,
+  }) : _mediaStore = mediaStore,
+       _stagingRoot = stagingRoot;
+
+  static Directory _systemTemp() => Directory.systemTemp;
 
   /// Builds the name of the next unused copy for [sourcePath].
   ///
@@ -87,6 +109,19 @@ class EditorSaveService {
     }
 
     try {
+      final mediaStore = _mediaStore;
+      if (mediaStore != null) {
+        final published = await _publish(
+          mediaStore,
+          sourcePath: sourcePath,
+          fileName: p.basename(targetPath),
+          bytes: bytes,
+          format: format,
+        );
+        if (published != null) return published;
+      }
+
+      // Android 9 and older: shared folders still take a plain file write.
       final file = await AtomicSaver.writeBytes(targetPath, bytes);
       return SaveOutcome(path: file.path, sizeBytes: bytes.length);
     } on EditorSaveException {
@@ -97,6 +132,40 @@ class EditorSaveService {
         cause: error,
       );
     }
+  }
+
+  /// The MediaStore folder the copy of [sourcePath] goes into, e.g.
+  /// `DCIM/Camera`, or [AppConstants.editorFallbackDirectory] when that
+  /// folder cannot take photos (e.g. `Download`).
+  String targetFolderFor(String sourcePath) {
+    return RestoreTargetRules.relativePathFor(
+      sourcePath,
+      isVideo: false,
+      fallback: AppConstants.editorFallbackDirectory,
+    );
+  }
+
+  /// Stages [bytes] and hands them to MediaStore. Null on Android 9 and older.
+  Future<SaveOutcome?> _publish(
+    MediaStoreChannel mediaStore, {
+    required String sourcePath,
+    required String fileName,
+    required Uint8List bytes,
+    required RenderFormat format,
+  }) async {
+    final path =
+        await MediaStorePublisher(
+          mediaStore,
+          stagingRoot: _stagingRoot,
+          stagingFolder: 'editor_save',
+        ).publish(
+          bytes: bytes,
+          displayName: fileName,
+          mimeType: format == RenderFormat.jpeg ? 'image/jpeg' : 'image/png',
+          relativePath: targetFolderFor(sourcePath),
+        );
+    if (path == null) return null;
+    return SaveOutcome(path: path, sizeBytes: bytes.length);
   }
 
   /// Whether a file of [sizeBytes] is small enough for the editor to open.

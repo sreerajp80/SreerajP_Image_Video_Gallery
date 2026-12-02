@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:image/image.dart' as img;
+import 'package:in_sreerajp_imgvidgal/services/editor/pixel_buffer.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/hsl_adjustments.dart';
 
 /// Maps the 8 colour ranges to hue bands and applies per-range H/S/L shifts.
@@ -75,18 +76,16 @@ class HslService {
     }
     if (active.isEmpty) return image;
 
-    for (final pixel in image) {
-      final r = pixel.r.round().clamp(0, 255);
-      final g = pixel.g.round().clamp(0, 255);
-      final b = pixel.b.round().clamp(0, 255);
-
+    // One pixel's change; null means "leave it as it is". Shared by the fast
+    // and the general loop so the two can never drift apart.
+    List<int>? shade(int r, int g, int b) {
       final hsl = _rgbToHsl(r, g, b);
       final hue = hsl[0]; // 0–360
       final sat = hsl[1]; // 0–1
       final lum = hsl[2]; // 0–1
 
       // Skip near-achromatic pixels: hue is meaningless.
-      if (sat < 0.04) continue;
+      if (sat < 0.04) return null;
 
       var hueShift = 0.0;
       var satShift = 0.0;
@@ -101,14 +100,37 @@ class HslService {
         lumShift += adj.luminance * w;
       }
 
-      if (hueShift == 0 && satShift == 0 && lumShift == 0) continue;
+      if (hueShift == 0 && satShift == 0 && lumShift == 0) return null;
 
       var newHue = (hue + hueShift) % 360;
       if (newHue < 0) newHue += 360;
       final newSat = (sat + satShift * sat.clamp(0.1, 1.0)).clamp(0.0, 1.0);
       final newLum = (lum + lumShift * 0.5).clamp(0.0, 1.0);
 
-      final rgb = _hslToRgb(newHue, newSat, newLum);
+      return _hslToRgb(newHue, newSat, newLum);
+    }
+
+    final bytes = rawRgbBytes(image);
+    if (bytes != null) {
+      // Fast path: plain 8-bit RGB or RGBA, changed straight in the buffer.
+      final step = image.numChannels;
+      for (var i = 0; i + 2 < bytes.length; i += step) {
+        final rgb = shade(bytes[i], bytes[i + 1], bytes[i + 2]);
+        if (rgb == null) continue;
+        bytes[i] = rgb[0];
+        bytes[i + 1] = rgb[1];
+        bytes[i + 2] = rgb[2];
+      }
+      return image;
+    }
+
+    for (final pixel in image) {
+      final rgb = shade(
+        pixel.r.round().clamp(0, 255),
+        pixel.g.round().clamp(0, 255),
+        pixel.b.round().clamp(0, 255),
+      );
+      if (rgb == null) continue;
       pixel
         ..r = rgb[0]
         ..g = rgb[1]

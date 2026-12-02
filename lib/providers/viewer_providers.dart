@@ -11,6 +11,7 @@ import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/trash_providers.dart';
 import 'package:in_sreerajp_imgvidgal/services/device/screen_settings_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/media/exif_reader_service.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/video_controller_opener.dart';
 import 'package:in_sreerajp_imgvidgal/services/platform/wallpaper_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/video/frame_step_service.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/video/playback_speed_service.dart';
@@ -154,17 +155,22 @@ class VideoPlaybackController extends StateNotifier<PlaybackState> {
   final MediaItem _item;
   final PlaybackSpeedService _speedService;
   final FrameStepService _frameStepService;
+  final VideoControllerOpener _opener;
 
   VideoPlayerController? _controller;
   bool _disposed = false;
 
+  /// [opener] should be the shared one ([videoControllerOpenerProvider]), so
+  /// a phone found to need the platform-view player is remembered.
   VideoPlaybackController({
     required MediaItem item,
     required PlaybackSpeedService speedService,
     required FrameStepService frameStepService,
+    VideoControllerOpener? opener,
   }) : _item = item,
        _speedService = speedService,
        _frameStepService = frameStepService,
+       _opener = opener ?? VideoControllerOpener(),
        super(PlaybackState.initial);
 
   /// The platform controller, or null before it is ready.
@@ -192,13 +198,16 @@ class VideoPlaybackController extends StateNotifier<PlaybackState> {
     }
 
     try {
-      final controller = VideoPlayerController.contentUri(Uri.parse(uri));
-      _controller = controller;
-      await controller.initialize();
+      // Falls back to the platform-view player on phones whose decoder cannot
+      // draw into the normal texture (see VideoControllerOpener).
+      final controller = await _opener.open(
+        VideoSource.contentUri(Uri.parse(uri)),
+      );
       if (_disposed) {
         await controller.dispose();
         return;
       }
+      _controller = controller;
 
       if (state.isMuted) await controller.setVolume(0);
       controller.addListener(_onControllerTick);
@@ -332,13 +341,25 @@ class VideoPlaybackController extends StateNotifier<PlaybackState> {
   }
 }
 
+/// Opens video players for the whole app, and remembers for the app run
+/// whether this phone needs the platform-view fallback. Not auto-disposed on
+/// purpose: that memory must outlive one viewer.
+final videoControllerOpenerProvider = Provider<VideoControllerOpener>((ref) {
+  return VideoControllerOpener();
+});
+
 /// One video controller per clip, thrown away when its page leaves the viewer.
+///
+/// Thrown away promptly also matters for the platform-view fallback: such a
+/// player can stay drawn over other UI while it is alive off screen
+/// (flutter/flutter#164899).
 final videoPlaybackControllerProvider = StateNotifierProvider.autoDispose
     .family<VideoPlaybackController, PlaybackState, MediaItem>((ref, item) {
       return VideoPlaybackController(
         item: item,
         speedService: ref.watch(playbackSpeedServiceProvider),
         frameStepService: ref.watch(frameStepServiceProvider),
+        opener: ref.watch(videoControllerOpenerProvider),
       );
     });
 

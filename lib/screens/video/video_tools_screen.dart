@@ -163,7 +163,11 @@ class _VideoToolsBodyState extends ConsumerState<_VideoToolsBody>
     final format = ref.watch(frameFormatProvider);
     final frame = ref.watch(
       framePreviewProvider(
-        FramePreviewRequest(path: widget.item.path, positionMs: position),
+        FramePreviewRequest(
+          path: widget.item.path,
+          uri: widget.item.uri,
+          positionMs: position,
+        ),
       ),
     );
 
@@ -251,6 +255,7 @@ class _VideoToolsBodyState extends ConsumerState<_VideoToolsBody>
               ? null
               : () => controller.saveFrame(
                   sourcePath: widget.item.path,
+                  sourceUri: widget.item.uri,
                   positionMs: ref.read(framePositionProvider),
                   format: ref.read(frameFormatProvider),
                 ),
@@ -264,6 +269,7 @@ class _VideoToolsBodyState extends ConsumerState<_VideoToolsBody>
               ? null
               : () => controller.exportGif(
                   sourcePath: widget.item.path,
+                  sourceUri: widget.item.uri,
                   options: ref.read(gifOptionsProvider(duration)),
                   clipDurationMs: duration,
                 ),
@@ -278,6 +284,7 @@ class _VideoToolsBodyState extends ConsumerState<_VideoToolsBody>
               ? null
               : () => controller.trim(
                   sourcePath: widget.item.path,
+                  sourceUri: widget.item.uri,
                   range: range,
                   clipDurationMs: duration,
                 ),

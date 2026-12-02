@@ -1,17 +1,19 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
+import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/edit_session.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/markup_layer.dart';
+import 'package:in_sreerajp_imgvidgal/models/editor/rendered_pixels.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/watermark_config.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/providers/editor_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/timeline_providers.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/editor/crop_transform_service.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/editor/editor_preview_rules.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/save_outcome.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/editor/crop_overlay.dart';
+import 'package:in_sreerajp_imgvidgal/widgets/editor/editor_preview_view.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/editor/editor_tool_bar.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/editor/filter_preset_strip.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/editor/markup_canvas.dart';
@@ -42,7 +44,26 @@ class ImageEditorScreen extends ConsumerStatefulWidget {
 class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
   /// The last preview that rendered, kept so the image does not blink white
   /// while the next one is being drawn.
-  Uint8List? _lastPreview;
+  RenderedPixels? _lastPreview;
+
+  /// Whether [_lastPreview] was drawn without the crop (Crop tool open).
+  bool _lastPreviewUncropped = false;
+
+  /// Longest side of the working copy, picked once from the screen so a
+  /// rotation does not throw away the decoded photo.
+  int? _previewSide;
+
+  /// The working-copy size for this screen: about what the photo area can
+  /// show, never more than the old fixed size and never blurry-small.
+  int _previewSideFor(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final pixels =
+        (screen.shortestSide * MediaQuery.devicePixelRatioOf(context)).round();
+    return pixels.clamp(
+      AppConstants.editorPreviewSmallestSide,
+      AppConstants.editorPreviewMaxSide,
+    );
+  }
 
   /// The selective mask currently being tweaked, or null when none is selected.
   String? _selectedMaskId;
@@ -78,11 +99,37 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
   Widget _buildEditor(BuildContext context, MediaItem item) {
     final l10n = AppLocalizations.of(context)!;
     final session = ref.watch(editSessionProvider(item.id));
+    // Started as soon as the editor opens and kept while it is open, so the
+    // filter strip is ready by the time the user gets to it.
+    ref.watch(filterThumbnailsProvider(item));
     final notifier = ref.read(editSessionProvider(item.id).notifier);
     final tool = ref.watch(editorActiveToolProvider);
     final saveState = ref.watch(editorSaveControllerProvider);
 
     _listenForSaveResult(item);
+
+    final screen = MediaQuery.sizeOf(context);
+    final isLandscape = screen.width > screen.height;
+    final savingLine = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 12),
+          Flexible(child: Text(l10n.bodyEditorSaving)),
+        ],
+      ),
+    );
+    final toolBar = EditorToolBar(
+      activeTool: tool,
+      onToolSelected: (next) =>
+          ref.read(editorActiveToolProvider.notifier).state = next,
+    );
 
     return PopScope(
       canPop: !session.isDirty,
@@ -95,6 +142,8 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
+          // A shorter bar in landscape gives the photo and panel more room.
+          toolbarHeight: isLandscape ? 48 : null,
           title: Text(l10n.titleEditor),
           actions: [
             IconButton(
@@ -120,38 +169,52 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
             ),
           ],
         ),
-        body: Column(
-          children: [
-            Expanded(
-              flex: 3,
-              child: _buildPreview(context, item, session, tool),
-            ),
-            if (saveState.isLoading)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+        body: SafeArea(
+          top: false,
+          child: isLandscape
+              // Landscape: a phone is only about 360 dp tall, so stacking
+              // photo, panel and tool bar leaves each too small to use.
+              // The photo takes the left side; the controls the right.
+              ? Row(
                   children: [
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                    Expanded(
+                      flex: 3,
+                      child: _buildPreview(context, item, session, tool),
                     ),
-                    const SizedBox(width: 12),
-                    Text(l10n.bodyEditorSaving),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        children: [
+                          if (saveState.isLoading) savingLine,
+                          Expanded(
+                            child: _buildToolPanel(
+                              context,
+                              item,
+                              session,
+                              tool,
+                            ),
+                          ),
+                          toolBar,
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: _buildPreview(context, item, session, tool),
+                    ),
+                    if (saveState.isLoading) savingLine,
+                    Expanded(
+                      flex: 2,
+                      child: _buildToolPanel(context, item, session, tool),
+                    ),
+                    toolBar,
                   ],
                 ),
-              ),
-            Expanded(
-              flex: 2,
-              child: _buildToolPanel(context, item, session, tool),
-            ),
-            EditorToolBar(
-              activeTool: tool,
-              onToolSelected: (next) =>
-                  ref.read(editorActiveToolProvider.notifier).state = next,
-            ),
-          ],
         ),
       ),
     );
@@ -164,45 +227,78 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
     EditSession session,
     EditorTool tool,
   ) {
-    final l10n = AppLocalizations.of(context)!;
-    final preview = ref.watch(
-      editorPreviewProvider(PreviewRequest(item: item, session: session)),
+    final key = EditorImageKey(
+      item: item,
+      previewSide: _previewSide ??= _previewSideFor(context),
     );
+    // Watched here so the worker lives exactly as long as the editor. Its
+    // size is the upright working photo's, used for the overlay's shape.
+    final worker = ref.watch(editorRenderWorkerProvider(key)).value;
 
-    preview.whenData((bytes) {
-      if (bytes != null) _lastPreview = bytes;
-    });
+    // While cropping, the preview shows the whole photo with the box on it.
+    final uncropped = tool == EditorTool.crop;
+    final previewSession = EditorPreviewRules.previewSessionFor(
+      session,
+      cropToolOpen: uncropped,
+    );
+    final previewDirty = previewSession.isDirty;
 
-    final bytes = preview.value ?? _lastPreview;
+    final preview = ref.watch(
+      editorPreviewProvider(
+        PreviewRequest(image: key, session: previewSession),
+      ),
+    );
+    // Making the small working copy takes a few seconds on a slow phone.
+    // Until it is ready, the full original is shown as it is; Flutter
+    // decodes that with the phone's own fast decoder.
+    final fullOriginal = ref.watch(editorSourceBytesProvider(item)).value;
+    final original =
+        ref.watch(editorPreviewSourceProvider(key)).value ?? fullOriginal;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ColoredBox(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: bytes == null
-              ? Center(
-                  child: preview.hasError
-                      ? Text(l10n.errorEditorPreviewFailed)
-                      : const CircularProgressIndicator(),
-                )
-              : Image.memory(
-                  bytes,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  // A photo the decoder chokes on shows a message instead of
-                  // taking the editor down with it.
-                  errorBuilder: (context, _, _) =>
-                      Center(child: Text(l10n.bodyEditorCannotOpen)),
-                ),
-        ),
-        if (bytes != null) _buildOverlay(item, session, tool),
-      ],
+    final pixels = preview.value;
+    if (pixels != null) {
+      _lastPreview = pixels;
+      _lastPreviewUncropped = uncropped;
+    }
+    // A kept picture from the other mode (cropped vs whole) has the wrong
+    // shape, so it is not shown while the new one is drawn.
+    final fallback = _lastPreviewUncropped == uncropped ? _lastPreview : null;
+    final shown = previewDirty ? (pixels ?? fallback) : null;
+
+    // Busy from the tap until the sharp picture is in, so the user sees that
+    // the edit is being applied instead of thinking the tap did nothing.
+    final isBusy =
+        previewDirty &&
+        !preview.hasError &&
+        (preview.isLoading || (pixels?.isDraft ?? false));
+
+    return EditorPreviewView(
+      previewPixels: shown,
+      originalBytes: original,
+      hasError: preview.hasError,
+      isBusy: isBusy,
+      zoomEnabled: _zoomableTools.contains(tool),
+      canCompare: previewDirty,
+      overlay: _buildOverlay(item, session, tool),
+      photoAspectRatio: EditorPreviewRules.aspectRatio(
+        shownWidth: shown?.width,
+        shownHeight: shown?.height,
+        photoWidth: worker?.width,
+        photoHeight: worker?.height,
+      ),
     );
   }
 
+  /// Tools that only read the photo, so a pinch can zoom it. The others use
+  /// finger drags to draw or move the crop box on the unzoomed photo.
+  static const Set<EditorTool> _zoomableTools = {
+    EditorTool.tune,
+    EditorTool.filters,
+    EditorTool.watermark,
+  };
+
   /// The gesture layer the active tool needs, if it needs one.
-  Widget _buildOverlay(MediaItem item, EditSession session, EditorTool tool) {
+  Widget? _buildOverlay(MediaItem item, EditSession session, EditorTool tool) {
     final notifier = ref.read(editSessionProvider(item.id).notifier);
 
     switch (tool) {
@@ -234,7 +330,7 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
       case EditorTool.filters:
       case EditorTool.watermark:
         // These tools are driven entirely by the panel below the photo.
-        return const SizedBox.shrink();
+        return null;
     }
   }
 
@@ -294,6 +390,7 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
       case EditorTool.filters:
         return FilterPresetStrip(
           selected: session.filter,
+          thumbnails: ref.watch(filterThumbnailsProvider(item)).value,
           onChanged: notifier.setFilter,
           onChangeEnd: notifier.setFilter,
         );

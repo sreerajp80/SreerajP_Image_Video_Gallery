@@ -4,6 +4,7 @@ import 'package:in_sreerajp_imgvidgal/models/convert/conversion_request.dart';
 import 'package:in_sreerajp_imgvidgal/models/convert/image_output_format.dart';
 import 'package:in_sreerajp_imgvidgal/services/convert/image_codec_channel.dart';
 import 'package:in_sreerajp_imgvidgal/services/convert/image_resize_service.dart';
+import 'package:in_sreerajp_imgvidgal/services/editor/exif_cleanup.dart';
 import 'package:in_sreerajp_imgvidgal/core/errors/app_exception.dart';
 
 /// Thrown when a picture cannot be converted.
@@ -166,7 +167,11 @@ class FormatConversionService {
   }
 
   /// Encodes [image] in the format [request] asks for.
+  ///
+  /// The source's embedded EXIF preview is dropped first: after a resize it
+  /// no longer matches, and Android may show it as the gallery thumbnail.
   Uint8List encode(img.Image image, ConversionRequest request) {
+    removeEmbeddedThumbnail(image);
     try {
       switch (request.format) {
         case ImageOutputFormat.jpeg:

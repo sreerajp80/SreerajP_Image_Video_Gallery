@@ -1,6 +1,11 @@
 package `in`.sreerajp.imgvidgal.tools
 
+import `in`.sreerajp.imgvidgal.media.MediaStoreWriter
+import android.content.ContentResolver
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -35,10 +40,18 @@ import kotlin.math.roundToInt
  * Every call runs on a background thread and answers on the main thread. A
  * damaged or unsupported file always comes back as an error result, never as
  * a crash.
+ *
+ * The clip is read through its `content://` uri when Dart passes one: Android
+ * 10 refuses a plain path read of shared folders such as `DCIM/Camera`. On
+ * Android 10+ a trimmed clip is written through MediaStore (pending row,
+ * bytes, then visible) for the same reason.
  */
 class VideoToolsChannelHandler(
+    private val context: Context,
     messenger: BinaryMessenger
 ) : MethodChannel.MethodCallHandler {
+
+    private val mediaWriter = MediaStoreWriter(context)
 
     private val channel = MethodChannel(messenger, CHANNEL_NAME).also {
         it.setMethodCallHandler(this)
@@ -64,11 +77,11 @@ class VideoToolsChannelHandler(
     // ---------------------------------------------------------------- info
 
     private fun readClipInfo(call: MethodCall): Map<String, Any> {
-        val path = requirePath(call, "path")
+        val source = requireSource(call, "path", "uri")
 
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(path)
+            source.open(retriever)
 
             val duration = retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
@@ -90,11 +103,12 @@ class VideoToolsChannelHandler(
                 "width" to width,
                 "height" to height,
                 "rotationDegrees" to rotation,
-                "frameRate" to readFrameRate(path),
+                "frameRate" to readFrameRate(source),
                 "hasAudio" to hasAudio
             )
         } finally {
             releaseQuietly(retriever)
+            source.close()
         }
     }
 
@@ -105,10 +119,10 @@ class VideoToolsChannelHandler(
      * clips leave empty, so the track format is asked instead. A clip that
      * says nothing gives 0, and callers treat that as unknown.
      */
-    private fun readFrameRate(path: String): Double {
+    private fun readFrameRate(source: ClipSource): Double {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(path)
+            source.open(extractor)
             for (index in 0 until extractor.trackCount) {
                 val format = extractor.getTrackFormat(index)
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
@@ -132,14 +146,14 @@ class VideoToolsChannelHandler(
     // --------------------------------------------------------------- frame
 
     private fun grabFrame(call: MethodCall): ByteArray {
-        val path = requirePath(call, "path")
+        val source = requireSource(call, "path", "uri")
         val positionMs = max(0L, (call.argument<Number>("positionMs")?.toLong() ?: 0L))
         val maxSide = call.argument<Int>("maxSide") ?: 0
 
         val retriever = MediaMetadataRetriever()
         var bitmap: Bitmap? = null
         try {
-            retriever.setDataSource(path)
+            source.open(retriever)
             val timeUs = positionMs * 1000L
 
             bitmap = scaledFrame(retriever, timeUs, maxSide)
@@ -165,6 +179,7 @@ class VideoToolsChannelHandler(
         } finally {
             bitmap?.recycle()
             releaseQuietly(retriever)
+            source.close()
         }
     }
 
@@ -208,38 +223,129 @@ class VideoToolsChannelHandler(
     // ---------------------------------------------------------------- trim
 
     /**
-     * Copies the packets between two times into a new container.
+     * Cuts the chosen range of a clip into a new file and reports where it
+     * went: `bytes`, `path`, and on Android 10+ `uri`.
+     *
+     * On Android 10 and newer, when Dart sends a `displayName` and a
+     * `relativePath` (e.g. `DCIM/Camera`), the clip is written through
+     * MediaStore: a hidden row, the packets, then visible. Any failure
+     * removes the row, so no half clip is ever shown. Android 9 and older,
+     * or a call without those, write to `targetPath` as before.
+     */
+    private fun trim(call: MethodCall): Map<String, Any?> {
+        val source = requireSource(call, "sourcePath", "sourceUri")
+        try {
+            val startMs = max(0L, call.argument<Number>("startMs")?.toLong() ?: 0L)
+            val endMs = call.argument<Number>("endMs")?.toLong() ?: 0L
+            if (endMs <= startMs) {
+                throw ToolsException(ERROR_INVALID_ARGUMENTS, "The chosen range is empty")
+            }
+            val startUs = startMs * 1000L
+            val endUs = endMs * 1000L
+
+            val displayName = call.argument<String>("displayName")
+            val relativePath = call.argument<String>("relativePath")
+            val mimeType = call.argument<String>("mimeType") ?: "video/mp4"
+            val useMediaStore = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                !displayName.isNullOrEmpty() && !relativePath.isNullOrEmpty()
+
+            if (useMediaStore) {
+                return trimIntoMediaStore(
+                    source,
+                    startUs,
+                    endUs,
+                    displayName!!,
+                    relativePath!!,
+                    mimeType
+                )
+            }
+
+            val targetPath = call.argument<String>("targetPath")
+                ?: throw ToolsException(ERROR_INVALID_ARGUMENTS, "targetPath is required")
+            try {
+                copyRange(
+                    source,
+                    MediaMuxer(targetPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4),
+                    startUs,
+                    endUs
+                )
+            } catch (error: Throwable) {
+                // A half-written clip is worse than none, so it is removed.
+                deleteQuietly(targetPath)
+                throw asTrimFailure(error)
+            }
+            return mapOf("bytes" to File(targetPath).length(), "path" to targetPath)
+        } finally {
+            source.close()
+        }
+    }
+
+    /** Android 10+: writes the trimmed clip as a new MediaStore video. */
+    private fun trimIntoMediaStore(
+        source: ClipSource,
+        startUs: Long,
+        endUs: Long,
+        displayName: String,
+        relativePath: String,
+        mimeType: String
+    ): Map<String, Any?> {
+        // Dart is not trusted alone: the name, folder and type are checked
+        // again here.
+        if (!MediaStoreWriter.isAllowedRelativePath(relativePath, true)) {
+            throw ToolsException(ERROR_INVALID_ARGUMENTS, "That folder is not allowed")
+        }
+        if (displayName.contains('/') || displayName.startsWith(".")) {
+            throw ToolsException(ERROR_INVALID_ARGUMENTS, "That file name is not allowed")
+        }
+        if (!mimeType.startsWith("video/")) {
+            throw ToolsException(ERROR_INVALID_ARGUMENTS, "Only videos are accepted")
+        }
+
+        val uri = mediaWriter.insertPending(true, displayName, mimeType, relativePath)
+        val bytes: Long
+        try {
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "rw")
+                ?: throw ToolsException(ERROR_TRIM_FAILED, "Could not open the new clip")
+            descriptor.use { pfd ->
+                copyRange(
+                    source,
+                    MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4),
+                    startUs,
+                    endUs
+                )
+                bytes = pfd.statSize
+            }
+            mediaWriter.finish(uri)
+        } catch (error: Throwable) {
+            mediaWriter.abort(uri)
+            throw asTrimFailure(error)
+        }
+        return mapOf(
+            "bytes" to bytes,
+            "path" to mediaWriter.resolvePath(uri),
+            "uri" to uri.toString()
+        )
+    }
+
+    /**
+     * Copies the packets between two times into [muxer], then stops and
+     * releases it.
      *
      * The extractor is seeked to the last sync frame at or before the start,
      * because a video packet that is not a key frame cannot be decoded on
      * its own. That is why the trimmed clip may begin a fraction earlier
      * than the moment the user picked: it is the price of not re-encoding.
      */
-    private fun trim(call: MethodCall): Long {
-        val sourcePath = requirePath(call, "sourcePath")
-        val targetPath = call.argument<String>("targetPath")
-            ?: throw ToolsException(ERROR_INVALID_ARGUMENTS, "targetPath is required")
-        val startMs = max(0L, call.argument<Number>("startMs")?.toLong() ?: 0L)
-        val endMs = call.argument<Number>("endMs")?.toLong() ?: 0L
-
-        if (endMs <= startMs) {
-            throw ToolsException(ERROR_INVALID_ARGUMENTS, "The chosen range is empty")
-        }
-
-        val startUs = startMs * 1000L
-        val endUs = endMs * 1000L
-
+    private fun copyRange(source: ClipSource, muxer: MediaMuxer, startUs: Long, endUs: Long) {
         val extractor = MediaExtractor()
-        var muxer: MediaMuxer? = null
         var started = false
+        var released = false
 
         try {
-            extractor.setDataSource(sourcePath)
+            source.open(extractor)
 
             val trackMap = HashMap<Int, Int>()
             var bufferSize = DEFAULT_BUFFER_BYTES
-
-            muxer = MediaMuxer(targetPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
             for (index in 0 until extractor.trackCount) {
                 val format = extractor.getTrackFormat(index)
@@ -264,7 +370,7 @@ class VideoToolsChannelHandler(
                 )
             }
 
-            readRotation(sourcePath)?.let { muxer.setOrientationHint(it) }
+            readRotation(source)?.let { muxer.setOrientationHint(it) }
 
             muxer.start()
             started = true
@@ -317,19 +423,9 @@ class VideoToolsChannelHandler(
             muxer.stop()
             started = false
             muxer.release()
-            muxer = null
-
-            return File(targetPath).length()
-        } catch (error: Throwable) {
-            // A half-written clip is worse than none, so it is removed.
-            deleteQuietly(targetPath)
-            if (error is ToolsException) throw error
-            throw ToolsException(
-                ERROR_TRIM_FAILED,
-                error.message ?: "The clip could not be trimmed"
-            )
+            released = true
         } finally {
-            if (muxer != null) {
+            if (!released) {
                 if (started) {
                     try {
                         muxer.stop()
@@ -345,10 +441,16 @@ class VideoToolsChannelHandler(
         }
     }
 
-    private fun readRotation(path: String): Int? {
+    private fun asTrimFailure(error: Throwable): ToolsException =
+        error as? ToolsException ?: ToolsException(
+            ERROR_TRIM_FAILED,
+            error.message ?: "The clip could not be trimmed"
+        )
+
+    private fun readRotation(source: ClipSource): Int? {
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(path)
+            source.open(retriever)
             retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
                 ?.toIntOrNull()
@@ -357,6 +459,65 @@ class VideoToolsChannelHandler(
         } finally {
             releaseQuietly(retriever)
         }
+    }
+
+    // ---------------------------------------------------------------- source
+
+    /**
+     * Where a clip is read from: its `content://` uri when Dart sent one (the
+     * only way that works for shared folders on Android 10), else a path.
+     *
+     * Each reader gets its own file descriptor, so two readers never share a
+     * read position. All of them are closed by [close].
+     */
+    private inner class ClipSource(
+        private val path: String?,
+        private val uri: Uri?
+    ) {
+        private val opened = ArrayList<ParcelFileDescriptor>()
+
+        private fun descriptor(): ParcelFileDescriptor {
+            val pfd = context.contentResolver.openFileDescriptor(uri!!, "r")
+                ?: throw ToolsException(ERROR_NOT_FOUND, "That file is no longer on the device")
+            opened.add(pfd)
+            return pfd
+        }
+
+        fun open(retriever: MediaMetadataRetriever) {
+            if (uri != null) retriever.setDataSource(descriptor().fileDescriptor)
+            else retriever.setDataSource(path)
+        }
+
+        fun open(extractor: MediaExtractor) {
+            if (uri != null) extractor.setDataSource(descriptor().fileDescriptor)
+            else extractor.setDataSource(path!!)
+        }
+
+        fun close() {
+            for (pfd in opened) {
+                try {
+                    pfd.close()
+                } catch (_: Throwable) {
+                }
+            }
+            opened.clear()
+        }
+    }
+
+    /**
+     * The clip named by [uriKey] (a `content://` uri) or, without one, by
+     * [pathKey]. Any other kind of uri is refused.
+     */
+    private fun requireSource(call: MethodCall, pathKey: String, uriKey: String): ClipSource {
+        val uriText = call.argument<String>(uriKey)
+        if (!uriText.isNullOrEmpty()) {
+            val uri = Uri.parse(uriText)
+            if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
+                throw ToolsException(ERROR_INVALID_ARGUMENTS, "$uriKey must be a content uri")
+            }
+            return ClipSource(null, uri)
+        }
+        return ClipSource(requirePath(call, pathKey), null)
     }
 
     // --------------------------------------------------------------- plumbing

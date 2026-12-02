@@ -395,6 +395,23 @@
   "@tooltipEditorResetAll": {
     "description": "Button that clears every edit"
   },
+  "tooltipEditorHoldOriginal": "Hold to see original",
+  "@tooltipEditorHoldOriginal": {
+    "description": "Round button on the editor photo; while held, the photo before any edit is shown"
+  },
+  "labelEditorApplying": "Applying edit",
+  "@labelEditorApplying": {
+    "description": "Screen reader label of the small spinner on the editor photo while a filter or adjustment is being drawn"
+  },
+  "labelA11yFilterPreview": "{name} filter",
+  "@labelA11yFilterPreview": {
+    "description": "Screen-reader label for one picture tile on the filter strip",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "titleEditorDiscard": "Discard changes?",
   "@titleEditorDiscard": {
     "description": "Title of the dialog shown when leaving with unsaved edits"
@@ -1071,6 +1088,10 @@
   "errorPdfFailed": "The PDF could not be created",
   "@errorPdfFailed": {
     "description": "Shown when the export fails"
+  },
+  "errorPdfNothingReadable": "None of the chosen photos could be read",
+  "@errorPdfNothingReadable": {
+    "description": "Shown when the PDF export fails because not one chosen photo could be opened"
   },
   "titleVideoToolsOpen": "Video tools",
   "@titleVideoToolsOpen": {

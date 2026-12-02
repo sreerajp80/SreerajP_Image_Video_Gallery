@@ -8,6 +8,7 @@ import 'package:in_sreerajp_imgvidgal/models/editor/edit_session.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/filter_preset.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/markup_layer.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/redaction_region.dart';
+import 'package:in_sreerajp_imgvidgal/models/editor/rendered_pixels.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/selective_mask.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/tone_adjustments.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/watermark_config.dart';
@@ -15,6 +16,7 @@ import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/repositories/media_repository.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/editor/crop_transform_service.dart';
+import 'package:in_sreerajp_imgvidgal/services/editor/editor_render_worker.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/editor_save_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/filter_preset_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/hsl_service.dart';
@@ -101,7 +103,7 @@ final imageRenderPipelineProvider = Provider<ImageRenderPipeline>((ref) {
 
 /// Versioned, non-destructive saving.
 final editorSaveServiceProvider = Provider<EditorSaveService>((ref) {
-  return const EditorSaveService();
+  return EditorSaveService(mediaStore: ref.watch(mediaStoreChannelProvider));
 });
 
 /// Which tool panel the editor is showing.
@@ -386,75 +388,153 @@ final editorSourceBytesProvider = FutureProvider.autoDispose
           .readOriginalBytes(item, maxBytes: AppConstants.editorMaxSourceBytes);
     });
 
+/// Which photo the editor has open, and how big its working copy should be.
+///
+/// [previewSide] is the longest side of the working copy, picked once from
+/// the screen when the editor opens. A copy no bigger than the screen can show
+/// keeps every render small.
+class EditorImageKey {
+  final MediaItem item;
+  final int previewSide;
+
+  const EditorImageKey({required this.item, required this.previewSide});
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EditorImageKey &&
+          other.item.id == item.id &&
+          other.previewSide == previewSide;
+
+  @override
+  int get hashCode => Object.hash(item.id, previewSide);
+}
+
+/// The small working copy of the photo that every preview is drawn from.
+///
+/// The original is decoded and shrunk once, in the background, when the
+/// editor opens. Save still renders from the full original in
+/// [editorSourceBytesProvider].
+final editorPreviewSourceProvider = FutureProvider.autoDispose
+    .family<Uint8List?, EditorImageKey>((ref, key) async {
+      final bytes = await ref.watch(editorSourceBytesProvider(key.item).future);
+      if (bytes == null) return null;
+
+      try {
+        return await ref
+            .watch(imageRenderPipelineProvider)
+            .prepareSourceInBackground(bytes, key.previewSide);
+      } on ImageRenderException {
+        // The screen shows its own message for a photo it cannot draw.
+        return null;
+      }
+    });
+
+/// The one background worker that renders previews while the editor is open.
+///
+/// It decodes the working copy once and keeps it, so a filter tap or slider
+/// move only sends the edit across. Closed when the editor closes. Null when
+/// the photo cannot be read.
+final editorRenderWorkerProvider = FutureProvider.autoDispose
+    .family<EditorRenderWorker?, EditorImageKey>((ref, key) async {
+      final bytes = await ref.watch(editorPreviewSourceProvider(key).future);
+      if (bytes == null) return null;
+
+      final EditorRenderWorker worker;
+      try {
+        worker = await EditorRenderWorker.start(bytes);
+      } on ImageRenderException {
+        return null;
+      }
+      ref.onDispose(worker.close);
+      return worker;
+    });
+
+/// One small picture per filter, in the order of [FilterPresetId.values].
+///
+/// Made from the gallery's own cached thumbnail, so they do not wait for the
+/// full photo to be decoded. The screen watches this from the moment the
+/// editor opens, so the pictures are ready before the Filters tab is opened
+/// and stay ready while the editor is open. Null when nothing can be read.
+final filterThumbnailsProvider = FutureProvider.autoDispose
+    .family<List<Uint8List>?, MediaItem>((ref, item) async {
+      var bytes = await ref.watch(thumbnailProvider(item).future);
+      // A photo with no gallery thumbnail yet falls back to the original.
+      bytes ??= await ref.watch(editorSourceBytesProvider(item).future);
+      if (bytes == null || bytes.isEmpty) return null;
+
+      try {
+        return await ref
+            .watch(imageRenderPipelineProvider)
+            .renderFilterThumbnailsInBackground(
+              bytes,
+              AppConstants.editorFilterThumbSide,
+              [for (final id in FilterPresetId.values) FilterPreset(id: id)],
+            );
+      } on ImageRenderException {
+        return null;
+      }
+    });
+
 /// Everything one preview render needs, as a single comparable key.
 ///
 /// Riverpod rebuilds the preview when this value changes, so the render only
 /// re-runs when the edit itself actually moved.
 class PreviewRequest {
-  final MediaItem item;
+  final EditorImageKey image;
   final EditSession session;
 
-  const PreviewRequest({required this.item, required this.session});
+  const PreviewRequest({required this.image, required this.session});
+
+  MediaItem get item => image.item;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PreviewRequest &&
           runtimeType == other.runtimeType &&
-          item.id == other.item.id &&
+          image == other.image &&
           session == other.session;
 
   @override
-  int get hashCode => Object.hash(item.id, session);
+  int get hashCode => Object.hash(image, session);
 }
 
-/// The downscaled preview of the current edit.
+/// The live preview of the current edit, as raw pixels.
 ///
-/// It waits a moment after the last change before rendering, so dragging a
-/// slider does not queue a render per pixel of finger movement. A render that
-/// fails resolves to null and the editor keeps showing the original.
-final editorPreviewProvider = FutureProvider.autoDispose
-    .family<Uint8List?, PreviewRequest>((ref, request) async {
-      // Set when a newer edit replaces this one, so the wait below can bail
-      // out instead of paying for a render nobody will see.
-      var superseded = false;
-      ref.onDispose(() => superseded = true);
+/// Gives a quick small draft first ([RenderedPixels.isDraft]), then the sharp
+/// picture. Null when nothing is edited yet or when the photo cannot be read.
+/// When a newer edit replaces this one, the stream just ends; the screen
+/// then keeps showing what it already has. There is no wait before
+/// rendering: the worker only ever draws the newest edit, so fast slider
+/// moves cannot pile up.
+final editorPreviewProvider = StreamProvider.autoDispose
+    .family<RenderedPixels?, PreviewRequest>((ref, request) async* {
+      if (!request.session.isDirty) {
+        yield null;
+        return;
+      }
 
-      final bytes = await ref.watch(
-        editorSourceBytesProvider(request.item).future,
+      final worker = await ref.watch(
+        editorRenderWorkerProvider(request.image).future,
       );
-      if (bytes == null) return null;
-      if (!request.session.isDirty) return bytes;
-
-      await Future<void>.delayed(
-        const Duration(milliseconds: AppConstants.editorPreviewDebounceMs),
-      );
-      if (superseded) return null;
+      if (worker == null) {
+        yield null;
+        return;
+      }
 
       final logoBytes = await _readLogoBytes(
         request.session.watermark,
         ref.watch(mediaRepositoryProvider),
       );
 
-      try {
-        final result = await ref
-            .watch(imageRenderPipelineProvider)
-            .renderInBackground(
-              RenderRequest(
-                sourceBytes: bytes,
-                sessionJson: request.session.toJson(),
-                maxSide: AppConstants.editorPreviewMaxSide,
-                quality: 85,
-                logoBytes: logoBytes,
-                captureDate: request.item.dateTaken,
-              ),
-            );
-        return result.bytes;
-      } on ImageRenderException {
-        // A file the decoder cannot read is reported by the screen, which
-        // already handles a null preview.
-        return null;
-      }
+      // A failed render carries ImageRenderException; the screen then shows
+      // its error state and keeps the last good preview.
+      yield* worker.renderSteps(
+        request.session,
+        logoBytes: logoBytes,
+        captureDate: request.item.dateTaken,
+      );
     });
 
 /// The state of a save the user asked for.

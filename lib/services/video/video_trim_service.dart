@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/vault/restore_target_rules.dart';
 import 'package:in_sreerajp_imgvidgal/models/video/trim_range.dart';
 import 'package:in_sreerajp_imgvidgal/services/convert/output_naming_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/video/video_tools_channel.dart';
@@ -82,10 +83,16 @@ class VideoTrimService {
   }
 
   /// Writes the chosen range of [sourcePath] out as a new clip.
+  ///
+  /// [sourceUri] is the clip's `content://` uri; Android reads through it,
+  /// which is the only way that works for shared folders on Android 10. On
+  /// Android 10+ the new clip goes through MediaStore into the source's own
+  /// folder ([targetFolderFor]); on 9 and older it is written beside it.
   Future<TrimResult> trim({
     required String sourcePath,
     required TrimRange range,
     required int clipDurationMs,
+    String? sourceUri,
   }) async {
     final clamped = clampRange(range: range, clipDurationMs: clipDurationMs);
     if (!clamped.isValid) {
@@ -105,14 +112,41 @@ class VideoTrimService {
       extension: extension,
     );
 
-    final written = await _channel.trim(
+    final output = await _channel.trim(
       sourcePath: sourcePath,
       targetPath: targetPath,
       startMs: clamped.startMs,
       endMs: clamped.endMs,
+      sourceUri: sourceUri,
+      displayName: p.basename(targetPath),
+      mimeType: mimeTypeFor(extension),
+      relativePath: targetFolderFor(sourcePath),
     );
 
-    return TrimResult(path: targetPath, bytes: written, range: clamped);
+    return TrimResult(path: output.path, bytes: output.bytes, range: clamped);
+  }
+
+  /// The MediaStore folder a trim of [sourcePath] goes into on Android 10+:
+  /// the clip's own folder (e.g. `DCIM/Camera`) when MediaStore takes videos
+  /// there, else [AppConstants.outputFallbackDirectory].
+  String targetFolderFor(String sourcePath) {
+    return RestoreTargetRules.relativePathFor(
+      sourcePath,
+      isVideo: true,
+      fallback: AppConstants.outputFallbackDirectory,
+    );
+  }
+
+  /// The MIME type for a container [extension] this service writes.
+  static String mimeTypeFor(String extension) {
+    switch (extension) {
+      case '3gp':
+        return 'video/3gpp';
+      case 'm4v':
+        return 'video/x-m4v';
+      default:
+        return 'video/mp4';
+    }
   }
 
   /// The extension the trimmed clip should carry.

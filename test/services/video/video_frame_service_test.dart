@@ -44,6 +44,21 @@ void main() {
   }
 
   group('previewFrame', () {
+    test('the clip is read through its content uri', () async {
+      final source = await writeClip('CLIP_URI.mp4');
+
+      await service.previewFrame(
+        sourcePath: source,
+        sourceUri: 'content://media/external/video/media/3',
+        positionMs: 0,
+      );
+
+      expect(
+        channel.requestedUris.single,
+        'content://media/external/video/media/3',
+      );
+    });
+
     test('the preview asks for a shrunken frame', () async {
       final source = await writeClip('CLIP.mp4');
 

@@ -9,22 +9,10 @@ void main() {
   const surface = Size(400, 800);
 
   group('classify', () {
-    test('a sideways drag seeks', () {
-      expect(
-        service.classify(
-          startPosition: const Offset(200, 400),
-          delta: const Offset(12, 2),
-          surfaceSize: surface,
-        ),
-        VideoGestureKind.seek,
-      );
-    });
-
     test('a vertical drag on the left half changes brightness', () {
       expect(
         service.classify(
           startPosition: const Offset(50, 400),
-          delta: const Offset(1, -10),
           surfaceSize: surface,
         ),
         VideoGestureKind.brightness,
@@ -35,29 +23,114 @@ void main() {
       expect(
         service.classify(
           startPosition: const Offset(350, 400),
-          delta: const Offset(1, -10),
           surfaceSize: surface,
         ),
         VideoGestureKind.volume,
       );
     });
 
-    test('a still finger and an empty surface mean nothing', () {
+    test('an empty surface means nothing', () {
       expect(
         service.classify(
           startPosition: const Offset(200, 400),
-          delta: Offset.zero,
-          surfaceSize: surface,
-        ),
-        VideoGestureKind.none,
-      );
-      expect(
-        service.classify(
-          startPosition: const Offset(200, 400),
-          delta: const Offset(0, 10),
           surfaceSize: Size.zero,
         ),
         VideoGestureKind.none,
+      );
+    });
+  });
+
+  group('doubleTapKind', () {
+    test('the right half skips forward', () {
+      expect(
+        service.doubleTapKind(tapX: 300, surfaceWidth: 400),
+        VideoGestureKind.seekForward,
+      );
+    });
+
+    test('the left half skips back', () {
+      expect(
+        service.doubleTapKind(tapX: 100, surfaceWidth: 400),
+        VideoGestureKind.seekBackward,
+      );
+    });
+
+    test('a surface with no width or a broken tap means nothing', () {
+      expect(
+        service.doubleTapKind(tapX: 100, surfaceWidth: 0),
+        VideoGestureKind.none,
+      );
+      expect(
+        service.doubleTapKind(tapX: double.nan, surfaceWidth: 400),
+        VideoGestureKind.none,
+      );
+    });
+  });
+
+  group('doubleTapSeek', () {
+    const duration = Duration(minutes: 1);
+    const step = Duration(seconds: AppConstants.videoDoubleTapSeekSeconds);
+
+    test('forward moves one step later', () {
+      expect(
+        service.doubleTapSeek(
+          kind: VideoGestureKind.seekForward,
+          position: const Duration(seconds: 20),
+          duration: duration,
+        ),
+        const Duration(seconds: 20) + step,
+      );
+    });
+
+    test('back moves one step earlier', () {
+      expect(
+        service.doubleTapSeek(
+          kind: VideoGestureKind.seekBackward,
+          position: const Duration(seconds: 30),
+          duration: duration,
+        ),
+        const Duration(seconds: 30) - step,
+      );
+    });
+
+    test('stays inside the clip', () {
+      expect(
+        service.doubleTapSeek(
+          kind: VideoGestureKind.seekForward,
+          position: const Duration(seconds: 55),
+          duration: duration,
+        ),
+        duration,
+      );
+      expect(
+        service.doubleTapSeek(
+          kind: VideoGestureKind.seekBackward,
+          position: const Duration(seconds: 3),
+          duration: duration,
+        ),
+        Duration.zero,
+      );
+    });
+
+    test('does nothing on a clip of unknown length', () {
+      expect(
+        service.doubleTapSeek(
+          kind: VideoGestureKind.seekForward,
+          position: Duration.zero,
+          duration: Duration.zero,
+        ),
+        Duration.zero,
+      );
+    });
+
+    test('a kind that is not a skip keeps the position', () {
+      expect(
+        service.doubleTapSeek(
+          kind: VideoGestureKind.volume,
+          position: const Duration(seconds: 12),
+          duration: duration,
+        ),
+        const Duration(seconds: 12),
       );
     });
   });
@@ -90,51 +163,6 @@ void main() {
         0.4,
       );
       expect(service.clampLevel(double.nan), 0);
-    });
-  });
-
-  group('applySeekDrag', () {
-    const duration = Duration(minutes: 1);
-
-    test('a full reference drag crosses the whole clip', () {
-      final result = service.applySeekDrag(
-        position: Duration.zero,
-        duration: duration,
-        deltaX: AppConstants.videoSeekDragReferencePx,
-      );
-      expect(result, duration);
-    });
-
-    test('dragging left moves the playhead back', () {
-      final result = service.applySeekDrag(
-        position: const Duration(seconds: 30),
-        duration: duration,
-        deltaX: -AppConstants.videoSeekDragReferencePx / 2,
-      );
-      expect(result, const Duration());
-    });
-
-    test('caps how far one drag can jump in a long clip', () {
-      final result = service.applySeekDrag(
-        position: Duration.zero,
-        duration: const Duration(hours: 3),
-        deltaX: AppConstants.videoSeekDragReferencePx,
-      );
-      expect(
-        result.inMilliseconds,
-        lessThanOrEqualTo(AppConstants.videoSeekDragMaxMs),
-      );
-    });
-
-    test('does nothing on a clip of unknown length', () {
-      expect(
-        service.applySeekDrag(
-          position: Duration.zero,
-          duration: Duration.zero,
-          deltaX: 200,
-        ),
-        Duration.zero,
-      );
     });
   });
 

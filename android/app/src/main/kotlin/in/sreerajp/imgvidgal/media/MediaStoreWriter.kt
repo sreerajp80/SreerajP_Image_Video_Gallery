@@ -93,6 +93,27 @@ class MediaStoreWriter(private val context: Context) {
         return insertWithGhostRecovery(collection, values, relativePath, displayName)
     }
 
+    /**
+     * Inserts a pending (hidden) row for a document, such as a PDF, in the
+     * Downloads collection under [relativePath], e.g. `Download/Drishya`.
+     * The photo and video collections refuse non-media files. Android 10
+     * (API 29) and later only.
+     */
+    fun insertPendingDownload(
+        displayName: String,
+        mimeType: String,
+        relativePath: String
+    ): Uri {
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        return insertWithGhostRecovery(collection, values, relativePath, displayName)
+    }
+
     /** Makes a pending row visible: its bytes are complete. */
     fun finish(uri: Uri) {
         val values = ContentValues().apply {
@@ -172,9 +193,21 @@ class MediaStoreWriter(private val context: Context) {
          * path comes from a stored record.
          */
         fun isAllowedRelativePath(relativePath: String, isVideo: Boolean): Boolean {
+            val roots = if (isVideo) setOf("DCIM", "Movies", "Pictures") else setOf("DCIM", "Pictures")
+            return isSafeRelativePath(relativePath, roots)
+        }
+
+        /**
+         * Whether [relativePath] is a folder a document (a PDF) may go into
+         * through the Downloads collection: under `Download` only, with the
+         * same plain-folder rules as [isAllowedRelativePath].
+         */
+        fun isAllowedDownloadPath(relativePath: String): Boolean =
+            isSafeRelativePath(relativePath, setOf("Download"))
+
+        private fun isSafeRelativePath(relativePath: String, roots: Set<String>): Boolean {
             val parts = relativePath.split('/')
             if (parts.isEmpty() || parts.size > 4) return false
-            val roots = if (isVideo) setOf("DCIM", "Movies", "Pictures") else setOf("DCIM", "Pictures")
             if (parts.first() !in roots) return false
             for (part in parts) {
                 if (part.isEmpty() || part.length > 100) return false

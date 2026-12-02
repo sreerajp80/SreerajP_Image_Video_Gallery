@@ -295,6 +295,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tooltipEditorResetAll => 'Reset all';
 
   @override
+  String get tooltipEditorHoldOriginal => 'Hold to see original';
+
+  @override
+  String get labelEditorApplying => 'Applying edit';
+
+  @override
+  String labelA11yFilterPreview(String name) {
+    return '$name filter';
+  }
+
+  @override
   String get titleEditorDiscard => 'Discard changes?';
 
   @override
@@ -802,6 +813,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorPdfFailed => 'The PDF could not be created';
+
+  @override
+  String get errorPdfNothingReadable =>
+      'None of the chosen photos could be read';
 
   @override
   String get titleVideoToolsOpen => 'Video tools';

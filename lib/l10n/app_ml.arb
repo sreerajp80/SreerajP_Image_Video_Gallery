@@ -134,6 +134,9 @@
   "@tooltipEditorResetAll": {
     "description": "Button that clears every edit"
   },
+  "tooltipEditorHoldOriginal": "യഥാർഥം കാണാൻ അമർത്തിപ്പിടിക്കുക",
+  "labelEditorApplying": "മാറ്റം പ്രയോഗിക്കുന്നു",
+  "labelA11yFilterPreview": "{name} ഫിൽട്ടർ",
   "titleEditorDiscard": "മാറ്റങ്ങൾ ഉപേക്ഷിക്കണോ?",
   "@titleEditorDiscard": {
     "description": "Title of the dialog shown when leaving with unsaved edits"
@@ -811,6 +814,7 @@
   "@errorPdfFailed": {
     "description": "Shown when the export fails"
   },
+  "errorPdfNothingReadable": "തിരഞ്ഞെടുത്ത ഫോട്ടോകളിൽ ഒന്നും വായിക്കാൻ കഴിഞ്ഞില്ല",
   "titleVideoToolsOpen": "വീഡിയോ ഉപകരണങ്ങൾ",
   "@titleVideoToolsOpen": {
     "description": "Tooltip on the viewer button that opens the video tools"

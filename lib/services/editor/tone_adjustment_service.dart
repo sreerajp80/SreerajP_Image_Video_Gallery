@@ -140,9 +140,50 @@ class ToneAdjustmentService {
     double saturation,
     double vibrance,
   ) {
-    final sat = _sanitize(saturation);
-    final vib = _sanitize(vibrance);
-    if (sat == 0 && vib == 0) return <int>[red, green, blue];
+    final out = Int32List(3);
+    applyColorInto(out, red, green, blue, saturation, vibrance);
+    return <int>[out[0], out[1], out[2]];
+  }
+
+  /// [applyColor] without making a new list: the result goes into [out]
+  /// (red, green, blue). Used by the pixel loops, which reuse one [out] for
+  /// the whole photo.
+  void applyColorInto(
+    Int32List out,
+    int red,
+    int green,
+    int blue,
+    double saturation,
+    double vibrance,
+  ) {
+    applyColorSanitizedInto(
+      out,
+      red,
+      green,
+      blue,
+      _sanitize(saturation),
+      _sanitize(vibrance),
+    );
+  }
+
+  /// [applyColorInto] for values that are already sanitised (finite, -1 to
+  /// 1), as [ToneLookupTables] holds them. The pixel loops call this once
+  /// per pixel, so it skips every avoidable step: no list, and no `clamp`,
+  /// which hands back a boxed number in Dart.
+  void applyColorSanitizedInto(
+    Int32List out,
+    int red,
+    int green,
+    int blue,
+    double sat,
+    double vib,
+  ) {
+    if (sat == 0 && vib == 0) {
+      out[0] = red;
+      out[1] = green;
+      out[2] = blue;
+      return;
+    }
 
     final grey = luminance(red, green, blue);
 
@@ -157,10 +198,16 @@ class ToneAdjustmentService {
       factor += vib * (1 - currentSaturation);
     }
 
-    int mix(int channel) =>
-        (grey + (channel - grey) * factor).round().clamp(0, 255);
+    out[0] = clampByte((grey + (red - grey) * factor).round());
+    out[1] = clampByte((grey + (green - grey) * factor).round());
+    out[2] = clampByte((grey + (blue - grey) * factor).round());
+  }
 
-    return <int>[mix(red), mix(green), mix(blue)];
+  /// [value] held to 0 to 255, without `clamp` (which returns a boxed `num`).
+  static int clampByte(int value) {
+    if (value < 0) return 0;
+    if (value > 255) return 255;
+    return value;
   }
 
   double _applyExposure(double value, double amount) {

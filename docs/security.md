@@ -152,6 +152,21 @@ standard §15.1, "Input from outside the app").
 - **Backup behavior:** `android:allowBackup="false"` and `data_extraction_rules.xml` (§10). The only
   way data leaves through the app is the user's own encrypted `.gallerybak` backup or a hand-paired
   transfer.
+- **Editor copies:** on Android 10+ "Save copy" stages the edited bytes in the app's temp folder,
+  then adds them through MediaStore (`publishFileTo`: pending row, bytes, then visible; removed on
+  any failure) into the original's folder, or `Pictures/Drishya Edits` when MediaStore cannot take
+  photos there. Kotlin checks the folder again (`MediaStoreWriter.isAllowedRelativePath`). The
+  staged file is always deleted. Android 9 and older keep the plain file write beside the original.
+  The original is only ever read.
+- **Converted and exported files:** Convert, batch, GIF and video frame use the same
+  `publishFileTo` route on Android 10+ (fallback folder `Pictures/Drishya Copies`). A PDF export
+  goes to the Downloads collection, `Download/Drishya`; Kotlin accepts `application/pdf` only there
+  (`MediaStoreWriter.isAllowedDownloadPath`) and still refuses every other non-image type.
+- **Video tools:** clip info, frames (frame tool and GIF export) and trim read the clip through its
+  `content://` uri (`contentResolver.openFileDescriptor`, read-only); Kotlin refuses any other uri
+  scheme. On Android 10+ a trimmed clip is written as a new MediaStore video (pending row, bytes,
+  visible; removed on any failure) in the clip's own folder, or `Pictures/Drishya Copies`; Kotlin
+  checks the folder, name and `video/*` type again. Android 9 and older keep the plain file write.
 
 ### In Memory
 

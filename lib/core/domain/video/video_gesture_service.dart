@@ -2,7 +2,7 @@ import 'dart:ui';
 
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
 
-/// What a drag over the video surface is currently doing.
+/// What a gesture over the video surface is currently doing.
 enum VideoGestureKind {
   /// No gesture is active.
   none,
@@ -13,38 +13,72 @@ enum VideoGestureKind {
   /// A vertical drag on the right half changes player volume.
   volume,
 
-  /// A horizontal drag scrubs the playhead.
-  seek,
+  /// A double tap on the right half skipped forward.
+  seekForward,
+
+  /// A double tap on the left half skipped back.
+  seekBackward,
 }
 
-/// Turns finger movement over the video into brightness, volume, or seek.
+/// Turns finger movement over the video into brightness, volume, or a skip.
+///
+/// A sideways drag is deliberately not handled here: it belongs to the page
+/// view, so the user can swipe to the next item while a clip is open.
 ///
 /// Every method is a pure calculation over numbers, so the gesture rules are
 /// unit tested with no player, no screen, and no device.
 class VideoGestureService {
   const VideoGestureService();
 
-  /// Decides what a drag means from where it started and which way it goes.
+  /// Decides what a vertical drag changes from where it started.
   ///
-  /// The first movement wins: a clearly sideways drag seeks, and an up or down
-  /// drag changes a level. Which level depends on the half of the screen the
-  /// finger started in — left for brightness, right for volume, the same
+  /// Left half changes brightness, right half changes volume, the same
   /// convention most video apps use.
   VideoGestureKind classify({
     required Offset startPosition,
-    required Offset delta,
     required Size surfaceSize,
   }) {
     if (surfaceSize.width <= 0 || surfaceSize.height <= 0) {
       return VideoGestureKind.none;
     }
-    if (delta.dx == 0 && delta.dy == 0) return VideoGestureKind.none;
-
-    if (delta.dx.abs() > delta.dy.abs()) return VideoGestureKind.seek;
-
     return startPosition.dx < surfaceSize.width / 2
         ? VideoGestureKind.brightness
         : VideoGestureKind.volume;
+  }
+
+  /// Whether a double tap at [tapX] skips forward (right half) or back.
+  ///
+  /// Returns [VideoGestureKind.none] for a surface with no width.
+  VideoGestureKind doubleTapKind({
+    required double tapX,
+    required double surfaceWidth,
+  }) {
+    if (surfaceWidth <= 0 || tapX.isNaN) return VideoGestureKind.none;
+    return tapX < surfaceWidth / 2
+        ? VideoGestureKind.seekBackward
+        : VideoGestureKind.seekForward;
+  }
+
+  /// The position after a double-tap skip of [kind].
+  ///
+  /// Moves `AppConstants.videoDoubleTapSeekSeconds` forward or back and stays
+  /// inside the clip. Any other kind leaves the position where it is.
+  Duration doubleTapSeek({
+    required VideoGestureKind kind,
+    required Duration position,
+    required Duration duration,
+  }) {
+    const step = Duration(seconds: AppConstants.videoDoubleTapSeekSeconds);
+    switch (kind) {
+      case VideoGestureKind.seekForward:
+        return _clampPosition(position + step, duration);
+      case VideoGestureKind.seekBackward:
+        return _clampPosition(position - step, duration);
+      case VideoGestureKind.none:
+      case VideoGestureKind.brightness:
+      case VideoGestureKind.volume:
+        return _clampPosition(position, duration);
+    }
   }
 
   /// The new brightness or volume after a vertical drag of [deltaY] pixels.
@@ -64,31 +98,6 @@ class VideoGestureService {
   double clampLevel(double level) {
     if (level.isNaN) return 0;
     return level.clamp(0.0, 1.0);
-  }
-
-  /// The seek target after a horizontal drag of [deltaX] pixels.
-  ///
-  /// The drag is scaled against the clip length, so the same finger movement
-  /// moves a short clip by a little and a long clip by a lot. A single drag can
-  /// never jump more than `AppConstants.videoSeekDragMaxMs`, which stops an
-  /// accidental swipe from throwing the user to the far end of a long video.
-  Duration applySeekDrag({
-    required Duration position,
-    required Duration duration,
-    required double deltaX,
-  }) {
-    if (duration <= Duration.zero || deltaX.isNaN || deltaX == 0) {
-      return _clampPosition(position, duration);
-    }
-
-    final fraction = deltaX / AppConstants.videoSeekDragReferencePx;
-    var deltaMs = (duration.inMilliseconds * fraction).round();
-    deltaMs = deltaMs.clamp(
-      -AppConstants.videoSeekDragMaxMs,
-      AppConstants.videoSeekDragMaxMs,
-    );
-
-    return _clampPosition(position + Duration(milliseconds: deltaMs), duration);
   }
 
   /// The position under a tap on the seek bar, given a 0..1 [fraction].

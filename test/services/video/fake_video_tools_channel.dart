@@ -39,15 +39,32 @@ class FakeVideoToolsChannel implements VideoToolsChannel {
     Uint8List? trimBytes,
   }) : trimBytes = trimBytes ?? Uint8List.fromList(<int>[1, 2, 3, 4]);
 
+  /// Uris each call was given (null when none), in order.
+  final List<String?> requestedUris = <String?>[];
+
+  /// The `displayName`, `mimeType` and `relativePath` of the last [trim].
+  String? lastTrimName;
+  String? lastTrimMimeType;
+  String? lastTrimFolder;
+
+  /// When true, [trim] acts like Android 10+: it writes nothing to
+  /// `targetPath` and reports a MediaStore path in the given folder.
+  bool mediaStoreMode = false;
+
   @override
-  Future<VideoClipInfo> readClipInfo(String path) async => clipInfo;
+  Future<VideoClipInfo> readClipInfo(String path, {String? uri}) async {
+    requestedUris.add(uri);
+    return clipInfo;
+  }
 
   @override
   Future<Uint8List> grabFrame({
     required String path,
     required int positionMs,
     required int maxSide,
+    String? uri,
   }) async {
+    requestedUris.add(uri);
     requestedPositions.add(positionMs);
     requestedMaxSides.add(maxSide);
 
@@ -62,19 +79,34 @@ class FakeVideoToolsChannel implements VideoToolsChannel {
   }
 
   @override
-  Future<int> trim({
+  Future<TrimOutput> trim({
     required String sourcePath,
     required String targetPath,
     required int startMs,
     required int endMs,
+    String? sourceUri,
+    String? displayName,
+    String? mimeType,
+    String? relativePath,
   }) async {
+    requestedUris.add(sourceUri);
     requestedTrims.add(<int>[startMs, endMs]);
+    lastTrimName = displayName;
+    lastTrimMimeType = mimeType;
+    lastTrimFolder = relativePath;
     if (failTrim) {
       throw const VideoToolsException('The clip could not be trimmed');
     }
 
+    if (mediaStoreMode) {
+      return TrimOutput(
+        bytes: trimBytes.length,
+        path: '/storage/emulated/0/$relativePath/$displayName',
+      );
+    }
+
     // The real platform writes the file itself, so the fake does too.
     await File(targetPath).writeAsBytes(trimBytes, flush: true);
-    return trimBytes.length;
+    return TrimOutput(bytes: trimBytes.length, path: targetPath);
   }
 }

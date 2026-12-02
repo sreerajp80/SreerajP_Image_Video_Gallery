@@ -496,7 +496,7 @@ service. Channel names live in `AppConstants`.
 | Channel (`in.sreerajp.imgvidgal/…`) | Purpose |
 |---|---|
 | `mediastore` | Query, insert, update and delete MediaStore rows; `secureDeleteMedia` writes over files before deleting them; `deleteConfirmInfo` says whether Android will show its own delete prompt (Android 11+ with "Manage media" off), so the app shows its own "Delete permanently?" dialog only when Android will not; `openManageMediaSettings` opens Android's "Media management apps" page |
-| `playback` | Screen brightness, media volume and keep-awake for the video player. The phone's media volume backs the volume slider and the right-side drag in both the gallery and the vault player (`mediaVolumeProvider`); mute only silences the clip (`videoMuteProvider`) |
+| `playback` | Screen brightness, media volume and keep-awake for the video player. The phone's media volume backs the volume slider and the right-side drag in both the gallery and the vault player (`mediaVolumeProvider`); mute only silences the clip (`videoMuteProvider`). On the video surface a vertical drag changes brightness (left half) or volume (right half), a double tap skips back (left half) or forward (right half) by 10 seconds, and a sideways swipe is left to the page view so it moves to the next item (`VideoGestureService`) |
 | `imagetools` | Native image encode/decode for conversion |
 | `videotools` | Trim, frame grab and GIF export |
 | `hashtools` | Fast SHA-256 and perceptual hashes |
@@ -641,6 +641,7 @@ test/
 |---|---|---|---|
 | OCR engine | Tesseract (`flutter_tesseract_ocr`), bundled data | Open source, has a Malayalam model, no download | Larger APK; slower than ML Kit |
 | Video controls | Own controls on `video_player` | Every label from `AppLocalizations`; own gestures | More code to own |
+| Video surface | Texture player first; platform view only when it cannot start (`VideoControllerOpener`) | Some decoders (seen: MediaTek, Android 10) cannot allocate buffers on Impeller's `ImageReader` texture; the platform view draws to a `SurfaceView` | Platform view is not recommended on Android yet (flutter/flutter#164899: may stay drawn over UI while off screen and alive), so it is a fallback only and players are disposed as soon as their page leaves |
 | Outgoing intents | Own `intents` channel, not `url_launcher` | One allow-list, checked in Dart and Kotlin | Small Kotlin handler to maintain |
 | Network use | Local transfer only, with `INTERNET` declared | Android needs it for any socket | Must prove in code (`LocalAddressRules`) that no public address is reached |
 | Backup contents | Metadata only, not media bytes | Small, fast archive; transfer covers media | A backup alone cannot restore photos |

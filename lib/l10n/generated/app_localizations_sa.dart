@@ -296,6 +296,17 @@ class AppLocalizationsSa extends AppLocalizations {
   String get tooltipEditorResetAll => 'सर्वं पूर्ववत्';
 
   @override
+  String get tooltipEditorHoldOriginal => 'मूलं द्रष्टुं धार्यताम्';
+
+  @override
+  String get labelEditorApplying => 'सम्पादनं प्रयुज्यते';
+
+  @override
+  String labelA11yFilterPreview(String name) {
+    return '$name परिशोधकः';
+  }
+
+  @override
   String get titleEditorDiscard => 'विकाराः त्यज्यन्ताम्?';
 
   @override
@@ -804,6 +815,9 @@ class AppLocalizationsSa extends AppLocalizations {
 
   @override
   String get errorPdfFailed => 'PDF स्रष्टुं नाशक्यत';
+
+  @override
+  String get errorPdfNothingReadable => 'चितेषु चित्रेषु एकमपि पठितुं नाशक्यत';
 
   @override
   String get titleVideoToolsOpen => 'दृश्यसाधनानि';

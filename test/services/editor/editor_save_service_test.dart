@@ -7,6 +7,8 @@ import 'package:in_sreerajp_imgvidgal/services/editor/editor_save_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/image_render_pipeline.dart';
 import 'package:path/path.dart' as p;
 
+import '../media/fake_media_store_channel.dart';
+
 void main() {
   const service = EditorSaveService();
 
@@ -168,6 +170,114 @@ void main() {
           .where((name) => name.contains('.tmp_'));
 
       expect(leftovers, isEmpty);
+    });
+  });
+
+  group('saveCopy through MediaStore (Android 10+)', () {
+    late Directory staging;
+    late FakeMediaStoreChannel channel;
+    late EditorSaveService mediaService;
+    final bytes = Uint8List.fromList([1, 2, 3, 4]);
+
+    setUp(() async {
+      staging = await Directory.systemTemp.createTemp('editor_save_test');
+      channel = FakeMediaStoreChannel();
+      mediaService = EditorSaveService(
+        mediaStore: channel,
+        stagingRoot: () => staging,
+      );
+    });
+
+    tearDown(() async {
+      if (await staging.exists()) await staging.delete(recursive: true);
+    });
+
+    List<FileSystemEntity> stagedLeftovers() {
+      final folder = Directory(p.join(staging.path, 'editor_save'));
+      return folder.existsSync() ? folder.listSync() : const [];
+    }
+
+    test('a camera photo is copied into its own folder', () async {
+      final outcome = await mediaService.saveCopy(
+        sourcePath: '/storage/emulated/0/DCIM/Camera/IMG_1.jpg',
+        bytes: bytes,
+        format: RenderFormat.jpeg,
+      );
+
+      expect(channel.publishedTo, ['DCIM/Camera/IMG_1_edit1.jpg']);
+      expect(channel.publishedToBytes.single, bytes);
+      expect(outcome.path, endsWith('DCIM/Camera/IMG_1_edit1.jpg'));
+      expect(outcome.sizeBytes, bytes.length);
+    });
+
+    test('a photo in Download goes to the editor folder instead', () async {
+      await mediaService.saveCopy(
+        sourcePath: '/storage/emulated/0/Download/pic.png',
+        bytes: bytes,
+        format: RenderFormat.png,
+      );
+
+      expect(channel.publishedTo, [
+        '${AppConstants.editorFallbackDirectory}/pic_edit1.png',
+      ]);
+    });
+
+    test('the staged file is removed after a save', () async {
+      await mediaService.saveCopy(
+        sourcePath: '/storage/emulated/0/DCIM/Camera/IMG_1.jpg',
+        bytes: bytes,
+        format: RenderFormat.jpeg,
+      );
+
+      expect(stagedLeftovers(), isEmpty);
+    });
+
+    test('a refused publish becomes EditorSaveException and leaves no '
+        'staged file', () async {
+      channel.publishToThrows = true;
+
+      await expectLater(
+        mediaService.saveCopy(
+          sourcePath: '/storage/emulated/0/DCIM/Camera/IMG_1.jpg',
+          bytes: bytes,
+          format: RenderFormat.jpeg,
+        ),
+        throwsA(isA<EditorSaveException>()),
+      );
+      expect(stagedLeftovers(), isEmpty);
+    });
+
+    test('Android 9 and older fall back to the plain file write', () async {
+      channel.publishToUnsupported = true;
+      final source = File(p.join(staging.path, 'IMG_2.jpg'));
+      await source.writeAsBytes([9, 9]);
+
+      final outcome = await mediaService.saveCopy(
+        sourcePath: source.path,
+        bytes: bytes,
+        format: RenderFormat.jpeg,
+      );
+
+      expect(outcome.path, p.join(staging.path, 'IMG_2_edit1.jpg'));
+      expect(await File(outcome.path).readAsBytes(), bytes);
+      // The original is untouched.
+      expect(await source.readAsBytes(), [9, 9]);
+    });
+  });
+
+  group('targetFolderFor', () {
+    test('keeps a DCIM or Pictures folder', () {
+      expect(
+        service.targetFolderFor('/storage/emulated/0/Pictures/Trips/a.jpg'),
+        'Pictures/Trips',
+      );
+    });
+
+    test('anything else goes to the editor folder', () {
+      expect(
+        service.targetFolderFor('/storage/emulated/0/WhatsApp/Media/a.jpg'),
+        AppConstants.editorFallbackDirectory,
+      );
     });
   });
 }

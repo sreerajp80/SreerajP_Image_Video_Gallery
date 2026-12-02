@@ -4,11 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/edit_session.dart';
+import 'package:in_sreerajp_imgvidgal/models/editor/filter_preset.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/tone_adjustments.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/watermark_config.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/editor/crop_transform_service.dart';
+import 'package:in_sreerajp_imgvidgal/services/editor/exif_cleanup.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/filter_preset_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/hsl_service.dart';
+import 'package:in_sreerajp_imgvidgal/services/editor/pixel_buffer.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/markup_render_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/redaction_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/selective_mask_service.dart';
@@ -148,6 +151,70 @@ class ImageRenderPipeline {
     return compute(_renderEntryPoint, request);
   }
 
+  /// Makes the small working copy the live preview is drawn from, on a
+  /// background isolate.
+  ///
+  /// Decoding a full camera photo in Dart is slow, so it is done once when
+  /// the editor opens rather than on every slider move or filter tap.
+  Future<Uint8List> prepareSourceInBackground(Uint8List bytes, int maxSide) {
+    return compute(_prepareSourceEntryPoint, (bytes: bytes, maxSide: maxSide));
+  }
+
+  /// Shrinks [bytes] so the longest side is no more than [maxSide].
+  ///
+  /// A photo that is already small enough comes back unchanged, so nothing is
+  /// re-encoded for no reason. Every edit is stored as fractions of the image
+  /// size, so a render from this copy looks the same as the full-size save,
+  /// only smaller. Throws [ImageRenderException] on unreadable bytes.
+  Uint8List prepareSource(Uint8List bytes, int maxSide) {
+    final decoded = decode(bytes);
+    if (maxSide <= 0 || math.max(decoded.width, decoded.height) <= maxSide) {
+      return bytes;
+    }
+    final small = _fitWithin(decoded, maxSide);
+    // PNG keeps transparency; everything else is a near-lossless JPEG,
+    // which decodes far faster than a PNG on every preview render.
+    return small.numChannels == 4
+        ? img.encodePng(small)
+        : img.encodeJpg(small, quality: 95);
+  }
+
+  /// Renders one small picture per entry of [presets], on a background
+  /// isolate, for the filter strip.
+  Future<List<Uint8List>> renderFilterThumbnailsInBackground(
+    Uint8List sourceBytes,
+    int side,
+    List<FilterPreset> presets,
+  ) {
+    return compute(_thumbnailsEntryPoint, (
+      bytes: sourceBytes,
+      side: side,
+      presets: presets.map((preset) => preset.toMap()).toList(),
+    ));
+  }
+
+  /// Renders one small picture per entry of [presets] on the calling thread.
+  ///
+  /// The photo is decoded and shrunk once, then each look is applied to its
+  /// own copy. Throws [ImageRenderException] on unreadable bytes.
+  List<Uint8List> renderFilterThumbnails(
+    Uint8List sourceBytes,
+    int side,
+    List<FilterPreset> presets,
+  ) {
+    final base = _fitWithin(decode(sourceBytes), side);
+    return [
+      for (final preset in presets)
+        img.encodeJpg(
+          applyToneAndFilter(
+            base.clone(),
+            EditSession(mediaId: '', filter: preset),
+          ),
+          quality: 85,
+        ),
+    ];
+  }
+
   /// Renders [request] on the calling thread.
   ///
   /// Used by the isolate entry point and by the tests. Application code
@@ -156,16 +223,9 @@ class ImageRenderPipeline {
     final decoded = decode(request.sourceBytes);
     final session = EditSession.fromJson(request.sessionJson);
 
-    var image = decoded;
-
-    image = applyGeometry(image, session);
-    image = _redactionService.applyAll(image, session.redactions);
-    image = _maskService.applyMasks(image, session.selectiveMasks);
-    image = applyToneAndFilter(image, session);
-    image = _markupService.drawLayers(image, session.markup);
-    image = applyWatermark(
-      image,
-      session.watermark,
+    var image = renderImage(
+      decoded,
+      session,
       logoBytes: request.logoBytes,
       captureDate: request.captureDate,
     );
@@ -180,6 +240,53 @@ class ImageRenderPipeline {
       width: image.width,
       height: image.height,
     );
+  }
+
+  /// Runs every stage of [session] on an already decoded [image].
+  ///
+  /// Some stages change [image] in place, so pass a copy when the original
+  /// must be kept (the preview worker does).
+  img.Image renderImage(
+    img.Image image,
+    EditSession session, {
+    Uint8List? logoBytes,
+    DateTime? captureDate,
+  }) {
+    var result = applyGeometry(image, session);
+    result = _redactionService.applyAll(result, session.redactions);
+    result = _maskService.applyMasks(result, session.selectiveMasks);
+    result = applyToneAndFilter(result, session);
+    result = _markupService.drawLayers(result, session.markup);
+    return applyWatermark(
+      result,
+      session.watermark,
+      logoBytes: logoBytes,
+      captureDate: captureDate,
+    );
+  }
+
+  /// [image] as 4 bytes per pixel in R, G, B, A order, ready to draw.
+  Uint8List toRgba(img.Image image) {
+    final bytes = rawRgbBytes(image);
+    if (bytes != null) {
+      // Plain 8-bit buffer: copy it across directly, adding solid alpha
+      // when there is none. Far faster than the package's general convert.
+      if (image.numChannels == 4) return Uint8List.fromList(bytes);
+      final out = Uint8List(image.width * image.height * 4);
+      for (var i = 0, o = 0; i + 2 < bytes.length; i += 3, o += 4) {
+        out[o] = bytes[i];
+        out[o + 1] = bytes[i + 1];
+        out[o + 2] = bytes[i + 2];
+        out[o + 3] = 255;
+      }
+      return out;
+    }
+    final rgba = image.convert(
+      format: img.Format.uint8,
+      numChannels: 4,
+      alpha: 255,
+    );
+    return Uint8List.fromList(rgba.getBytes(order: img.ChannelOrder.rgba));
   }
 
   /// Decodes photo bytes, or throws [ImageRenderException] if it cannot.
@@ -204,7 +311,11 @@ class ImageRenderPipeline {
   }
 
   /// Encodes [image] in [format].
+  ///
+  /// The original's embedded EXIF preview is dropped first, or the saved
+  /// copy's gallery thumbnail would show the photo before the edit.
   Uint8List encode(img.Image image, RenderFormat format, int quality) {
+    removeEmbeddedThumbnail(image);
     switch (format) {
       case RenderFormat.jpeg:
         return img.encodeJpg(image, quality: quality.clamp(1, 100));
@@ -288,50 +399,45 @@ class ImageRenderPipeline {
     }
 
     final tables = _toneService.buildTables(combined);
-    final needsColorPass = tables.needsColorPass;
 
     final tintRed = (definition.tintArgb >> 16) & 0xFF;
     final tintGreen = (definition.tintArgb >> 8) & 0xFF;
     final tintBlue = definition.tintArgb & 0xFF;
 
-    for (final pixel in image) {
-      var red = tables.red[pixel.r.round().clamp(0, 255)];
-      var green = tables.green[pixel.g.round().clamp(0, 255)];
-      var blue = tables.blue[pixel.b.round().clamp(0, 255)];
+    final out = Int32List(3);
+    final shader = _PixelShader(
+      toneService: _toneService,
+      tables: tables,
+      monochrome: monochrome,
+      tintStrength: tintStrength,
+      tintRed: tintRed,
+      tintGreen: tintGreen,
+      tintBlue: tintBlue,
+    );
 
-      if (monochrome > 0) {
-        final grey = _toneService.luminance(red, green, blue).round();
-        red = _mix(red, grey, monochrome);
-        green = _mix(green, grey, monochrome);
-        blue = _mix(blue, grey, monochrome);
+    final bytes = rawRgbBytes(image);
+    if (bytes != null) {
+      // Fast path: plain 8-bit RGB or RGBA, changed straight in the buffer.
+      final step = image.numChannels;
+      for (var i = 0; i + 2 < bytes.length; i += step) {
+        shader.shade(bytes[i], bytes[i + 1], bytes[i + 2], out);
+        bytes[i] = out[0];
+        bytes[i + 1] = out[1];
+        bytes[i + 2] = out[2];
       }
-
-      if (tintStrength > 0) {
-        // The tint keeps the pixel's own brightness and only borrows the
-        // preset's hue, so a sepia photo still has light and dark areas.
-        final grey = _toneService.luminance(red, green, blue) / 255;
-        red = _mix(red, (tintRed * grey).round(), tintStrength);
-        green = _mix(green, (tintGreen * grey).round(), tintStrength);
-        blue = _mix(blue, (tintBlue * grey).round(), tintStrength);
-      }
-
-      if (needsColorPass) {
-        final adjusted = _toneService.applyColor(
-          red,
-          green,
-          blue,
-          tables.saturation,
-          tables.vibrance,
+    } else {
+      for (final pixel in image) {
+        shader.shade(
+          pixel.r.round().clamp(0, 255),
+          pixel.g.round().clamp(0, 255),
+          pixel.b.round().clamp(0, 255),
+          out,
         );
-        red = adjusted[0];
-        green = adjusted[1];
-        blue = adjusted[2];
+        pixel
+          ..r = out[0]
+          ..g = out[1]
+          ..b = out[2];
       }
-
-      pixel
-        ..r = red
-        ..g = green
-        ..b = blue;
     }
 
     // HSL colour tuner runs after the main tone loop so the user's
@@ -478,13 +584,108 @@ class ImageRenderPipeline {
 
     return img.copyCrop(image, x: left, y: top, width: width, height: height);
   }
+}
 
-  /// Blends [from] toward [to] by [amount], 0 to 1.
-  int _mix(int from, int to, double amount) =>
-      (from + (to - from) * amount).round().clamp(0, 255);
+/// One pixel's tone, filter, tint and colour change, with every setting
+/// worked out once for the whole photo.
+///
+/// A plain class rather than a closure, so the compiled code can call it
+/// cheaply for each pixel. Both pixel loops use it, so they can never give
+/// different results.
+final class _PixelShader {
+  final ToneAdjustmentService toneService;
+  final Uint8List red;
+  final Uint8List green;
+  final Uint8List blue;
+  final double saturation;
+  final double vibrance;
+  final bool needsColorPass;
+  final double monochrome;
+  final double tintStrength;
+  final int tintRed;
+  final int tintGreen;
+  final int tintBlue;
+
+  _PixelShader({
+    required this.toneService,
+    required ToneLookupTables tables,
+    required this.monochrome,
+    required this.tintStrength,
+    required this.tintRed,
+    required this.tintGreen,
+    required this.tintBlue,
+  }) : red = tables.red,
+       green = tables.green,
+       blue = tables.blue,
+       saturation = tables.saturation,
+       vibrance = tables.vibrance,
+       needsColorPass = tables.needsColorPass;
+
+  static int _mix(int from, int to, double amount) =>
+      ToneAdjustmentService.clampByte((from + (to - from) * amount).round());
+
+  static double _luminance(int r, int g, int b) =>
+      0.299 * r + 0.587 * g + 0.114 * b;
+
+  /// Writes the changed red, green and blue of one pixel into [out].
+  void shade(int r, int g, int b, Int32List out) {
+    var rr = red[r];
+    var gg = green[g];
+    var bb = blue[b];
+
+    if (monochrome > 0) {
+      final grey = _luminance(rr, gg, bb).round();
+      rr = _mix(rr, grey, monochrome);
+      gg = _mix(gg, grey, monochrome);
+      bb = _mix(bb, grey, monochrome);
+    }
+
+    if (tintStrength > 0) {
+      // The tint keeps the pixel's own brightness and only borrows the
+      // preset's hue, so a sepia photo still has light and dark areas.
+      final grey = _luminance(rr, gg, bb) / 255;
+      rr = _mix(rr, (tintRed * grey).round(), tintStrength);
+      gg = _mix(gg, (tintGreen * grey).round(), tintStrength);
+      bb = _mix(bb, (tintBlue * grey).round(), tintStrength);
+    }
+
+    if (needsColorPass) {
+      toneService.applyColorSanitizedInto(
+        out,
+        rr,
+        gg,
+        bb,
+        saturation,
+        vibrance,
+      );
+    } else {
+      out[0] = rr;
+      out[1] = gg;
+      out[2] = bb;
+    }
+  }
 }
 
 /// The isolate entry point. It must be a top level function.
 RenderResult _renderEntryPoint(RenderRequest request) {
   return const ImageRenderPipeline().render(request);
+}
+
+/// The isolate entry point for [ImageRenderPipeline.prepareSource].
+Uint8List _prepareSourceEntryPoint(({Uint8List bytes, int maxSide}) request) {
+  return const ImageRenderPipeline().prepareSource(
+    request.bytes,
+    request.maxSide,
+  );
+}
+
+/// The isolate entry point for [ImageRenderPipeline.renderFilterThumbnails].
+List<Uint8List> _thumbnailsEntryPoint(
+  ({Uint8List bytes, int side, List<Map<String, dynamic>> presets}) request,
+) {
+  return const ImageRenderPipeline().renderFilterThumbnails(
+    request.bytes,
+    request.side,
+    request.presets.map(FilterPreset.fromMap).toList(),
+  );
 }

@@ -136,11 +136,11 @@ class AppConstants {
   /// One frame of a 30 fps clip, used by the frame step buttons.
   static const int frameStepMs = 33;
 
-  /// Full-screen drag distance that moves the seek bar across the whole clip.
-  static const double videoSeekDragReferencePx = 300;
+  /// How far one double tap on the video skips forward or back, in seconds.
+  static const int videoDoubleTapSeekSeconds = 10;
 
-  /// Longest seek a single horizontal drag may produce, in milliseconds.
-  static const int videoSeekDragMaxMs = 120 * 1000;
+  /// How long the skip indicator stays on screen after a double tap.
+  static const int videoSeekHudMs = 700;
 
   /// Vertical drag distance that moves brightness or volume from 0 to 1.
   static const double videoLevelDragReferencePx = 220;
@@ -167,11 +167,15 @@ class AppConstants {
   /// the result still looks like the final image.
   static const int editorPreviewMaxSide = 1080;
 
+  /// Smallest working-copy side the editor will pick from the screen size,
+  /// so a tiny window never makes the preview look blurry.
+  static const int editorPreviewSmallestSide = 480;
+
+  /// Longest side, in pixels, of each picture on the filter strip.
+  static const int editorFilterThumbSide = 160;
+
   /// Smallest side, in pixels, that a preview is allowed to shrink to.
   static const int editorPreviewMinSide = 240;
-
-  /// How long the editor waits after the last slider move before rendering.
-  static const int editorPreviewDebounceMs = 120;
 
   /// Number of steps the undo history keeps.
   static const int editorUndoDepth = 40;
@@ -184,6 +188,28 @@ class AppConstants {
 
   /// Smallest crop box allowed, as a fraction of the image.
   static const double editorMinCropFraction = 0.05;
+
+  /// Where an edited copy goes on Android 10+ when the original's own
+  /// folder is not one MediaStore takes photos into (e.g. `Download`).
+  static const String editorFallbackDirectory = 'Pictures/Drishya Edits';
+
+  /// Where a converted, resized, GIF or video-frame file goes on Android
+  /// 10+ when its source's own folder cannot take photos (e.g. `Download`,
+  /// or `Movies` for a frame taken from a video).
+  static const String outputFallbackDirectory = 'Pictures/Drishya Copies';
+
+  /// Where an exported PDF goes on Android 10+. MediaStore only takes a
+  /// document into the Downloads collection, so never beside the photos.
+  static const String pdfOutputDirectory = 'Download/Drishya';
+
+  /// How much smaller the quick draft preview is than the working copy (per
+  /// side). 3 means about 1/9 of the pixels, so the draft shows almost at
+  /// once on a slow phone, before the sharp picture.
+  static const int editorDraftPreviewDivisor = 3;
+
+  /// A draft is only made when its longest side would be at least this many
+  /// pixels; for a smaller photo the sharp picture is quick anyway.
+  static const int editorDraftPreviewMinSide = 64;
 
   /// JPEG quality used when the editor saves a copy, 0 to 100.
   static const int editorJpegQuality = 92;

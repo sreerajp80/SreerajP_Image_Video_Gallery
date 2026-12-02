@@ -43,6 +43,7 @@ class MainActivity : FlutterFragmentActivity() {
             flutterEngine.dartExecutor.binaryMessenger
         )
         videoToolsHandler = VideoToolsChannelHandler(
+            applicationContext,
             flutterEngine.dartExecutor.binaryMessenger
         )
         hashToolsHandler = HashToolsChannelHandler(

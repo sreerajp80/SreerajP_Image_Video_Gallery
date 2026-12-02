@@ -2,7 +2,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/vault/restore_target_rules.dart';
 import 'package:in_sreerajp_imgvidgal/core/storage/atomic_saver.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/media_store_channel.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/media_store_publisher.dart';
 import 'package:path/path.dart' as p;
 import 'package:in_sreerajp_imgvidgal/core/errors/app_exception.dart';
 
@@ -15,11 +18,41 @@ final class OutputSaveException extends FeatureException {
 ///
 /// This is where the non-destructive promise is kept for conversions,
 /// resizes, PDFs, frames, GIFs, and trims alike. The source path is only
-/// ever read. The result goes beside it under a name that is not yet taken,
-/// written through [AtomicSaver] so a failure part way through leaves
-/// nothing half-written behind.
+/// ever read. The result goes beside it under a name that is not yet taken.
+///
+/// On Android 10 and newer (when built with a [MediaStoreChannel]) the file
+/// is added through MediaStore, because Android 10 refuses a plain file
+/// write into shared folders such as `DCIM/Camera`. A photo whose source
+/// folder cannot take photos goes to [AppConstants.outputFallbackDirectory];
+/// a PDF always goes to [AppConstants.pdfOutputDirectory]. On Android 9 and
+/// older the file is written with [AtomicSaver], so a failure part way
+/// through leaves nothing half-written behind.
 class OutputNamingService {
-  const OutputNamingService();
+  /// Null for callers that only need the naming rule, and for the vault's
+  /// Android 9 path; [saveBytes] then uses the plain file write.
+  final MediaStoreChannel? _mediaStore;
+
+  /// Where files are staged before MediaStore takes them.
+  final Directory Function() _stagingRoot;
+
+  const OutputNamingService({
+    MediaStoreChannel? mediaStore,
+    Directory Function() stagingRoot = _systemTemp,
+  }) : _mediaStore = mediaStore,
+       _stagingRoot = stagingRoot;
+
+  static Directory _systemTemp() => Directory.systemTemp;
+
+  /// MIME types MediaStore is asked to take, by file extension.
+  static const Map<String, String> _mimeTypes = <String, String>{
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'png': 'image/png',
+    'webp': 'image/webp',
+    'gif': 'image/gif',
+    'bmp': 'image/bmp',
+    'pdf': 'application/pdf',
+  };
 
   /// Builds the next unused `<name><suffix><n>.<extension>` beside [sourcePath].
   ///
@@ -82,12 +115,52 @@ class OutputNamingService {
     );
 
     try {
+      final mediaStore = _mediaStore;
+      final mimeType = mimeTypeFor(extension);
+      if (mediaStore != null && mimeType != null) {
+        final published =
+            await MediaStorePublisher(
+              mediaStore,
+              stagingRoot: _stagingRoot,
+              stagingFolder: 'output_save',
+            ).publish(
+              bytes: bytes,
+              displayName: p.basename(targetPath),
+              mimeType: mimeType,
+              relativePath: targetFolderFor(sourcePath, mimeType: mimeType),
+            );
+        if (published != null) return File(published);
+      }
+
+      // Android 9 and older: shared folders still take a plain file write.
       return await AtomicSaver.writeBytes(targetPath, bytes);
     } on OutputSaveException {
       rethrow;
     } catch (error) {
       throw OutputSaveException('The file could not be saved', cause: error);
     }
+  }
+
+  /// The MIME type for a file [extension] (with or without the dot), or
+  /// null when it is not one MediaStore is asked to take.
+  static String? mimeTypeFor(String extension) {
+    final clean = extension.startsWith('.')
+        ? extension.substring(1)
+        : extension;
+    return _mimeTypes[clean.toLowerCase()];
+  }
+
+  /// The MediaStore folder a new file made from [sourcePath] goes into on
+  /// Android 10+: the source's own folder for a photo when MediaStore takes
+  /// photos there, [AppConstants.outputFallbackDirectory] when not, and
+  /// [AppConstants.pdfOutputDirectory] for every PDF.
+  String targetFolderFor(String sourcePath, {required String mimeType}) {
+    if (mimeType == 'application/pdf') return AppConstants.pdfOutputDirectory;
+    return RestoreTargetRules.relativePathFor(
+      sourcePath,
+      isVideo: false,
+      fallback: AppConstants.outputFallbackDirectory,
+    );
   }
 
   /// Picks a free path beside [sourcePath] without writing to it yet.

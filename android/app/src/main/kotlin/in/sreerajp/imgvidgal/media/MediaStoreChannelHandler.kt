@@ -169,6 +169,7 @@ class MediaStoreChannelHandler(
             "loadThumbnail" -> handleLoadThumbnail(call, result)
             "readBytes" -> handleReadBytes(call, result)
             "publishFile" -> handlePublishFile(call, result)
+            "publishFileTo" -> handlePublishFileTo(call, result)
             "freeSpaceBytes" -> runInBackground(result) { freeSpaceBytes() }
             "cleanStaleEntries" -> runInBackground(result) { cleanStaleEntries() }
             "deleteMedia" -> handleDeleteMedia(call, result)
@@ -697,6 +698,96 @@ class MediaStoreChannelHandler(
                     publishToAppDirectory(source, displayName, relativeDir)
                 }
 
+                mainHandler.post { result.success(published) }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    result.error(ERROR_QUERY_FAILED, e.javaClass.simpleName, null)
+                }
+            }
+        }
+    }
+
+    /**
+     * Adds a staged photo to the gallery in a full MediaStore folder such as
+     * `DCIM/Camera`. Below Android 10 it only answers `supported: false`.
+     *
+     * Used by the editor's "Save copy" so the edited copy lands beside the
+     * original. A plain file write there is refused on Android 10 (scoped
+     * storage), so the copy goes through MediaStore: a hidden row first, the
+     * bytes, then the row is made visible. On any failure the row is removed,
+     * so no half-written photo is ever left in the gallery.
+     *
+     * The folder and name come from Dart but are checked again here.
+     */
+    private fun handlePublishFileTo(call: MethodCall, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // No RELATIVE_PATH below Android 10. Dart keeps its own file write
+            // there, which those versions still allow.
+            result.success(mapOf("supported" to false))
+            return
+        }
+        val sourcePath = call.argument<String>("sourcePath")
+        val displayName = call.argument<String>("displayName")
+        val mimeType = call.argument<String>("mimeType")
+        val relativePath = call.argument<String>("relativePath")
+
+        if (sourcePath.isNullOrEmpty() || displayName.isNullOrEmpty() ||
+            mimeType.isNullOrEmpty() || relativePath.isNullOrEmpty()
+        ) {
+            result.error(ERROR_INVALID_ARGUMENTS, "Missing arguments", null)
+            return
+        }
+        // Photos go to DCIM or Pictures. A PDF (the PDF export) goes to the
+        // Downloads collection, the only one that takes documents. Nothing
+        // else is accepted.
+        val isPdf = mimeType == "application/pdf"
+        if (!isPdf && !mimeType.startsWith("image/")) {
+            result.error(ERROR_INVALID_ARGUMENTS, "Only photos and PDFs are accepted", null)
+            return
+        }
+        val folderAllowed = if (isPdf) {
+            MediaStoreWriter.isAllowedDownloadPath(relativePath)
+        } else {
+            MediaStoreWriter.isAllowedRelativePath(relativePath, false)
+        }
+        if (!folderAllowed) {
+            result.error(ERROR_INVALID_ARGUMENTS, "That folder is not allowed", null)
+            return
+        }
+        if (displayName.contains('/') || displayName.startsWith(".")) {
+            result.error(ERROR_INVALID_ARGUMENTS, "That file name is not allowed", null)
+            return
+        }
+
+        worker.execute {
+            try {
+                val source = java.io.File(sourcePath)
+                if (!source.isFile) {
+                    throw IllegalStateException("The staged file is gone")
+                }
+                val uri = if (isPdf) {
+                    mediaWriter.insertPendingDownload(displayName, mimeType, relativePath)
+                } else {
+                    mediaWriter.insertPending(false, displayName, mimeType, relativePath)
+                }
+                try {
+                    activity.contentResolver.openOutputStream(uri, "w").use { output ->
+                        if (output == null) {
+                            throw IllegalStateException("Could not open the new file")
+                        }
+                        source.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+                    }
+                    mediaWriter.finish(uri)
+                } catch (error: Exception) {
+                    mediaWriter.abort(uri)
+                    throw error
+                }
+                val published = mapOf(
+                    "supported" to true,
+                    "uri" to uri.toString(),
+                    "path" to resolvePath(uri),
+                    "usedMediaStore" to true
+                )
                 mainHandler.post { result.success(published) }
             } catch (e: Exception) {
                 mainHandler.post {

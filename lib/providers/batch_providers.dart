@@ -50,6 +50,7 @@ final galleryBatchHandlerProvider =
         vaultImport: ref.watch(vaultImportServiceProvider),
         conversion: ref.watch(formatConversionServiceProvider),
         pdfExport: ref.watch(pdfExportServiceProvider),
+        naming: ref.watch(outputNamingServiceProvider),
         options: options,
       );
     });

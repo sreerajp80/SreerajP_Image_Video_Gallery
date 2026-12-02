@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -158,6 +160,37 @@ class FakeMediaStoreChannel implements MediaStoreChannel {
     return PublishedMedia(
       uri: 'content://media/external/images/media/${publishedNames.length}',
       path: '/storage/emulated/0/Pictures/$relativeDir/$displayName',
+    );
+  }
+
+  /// Calls to [publishFileTo], as `folder/name`.
+  final List<String> publishedTo = <String>[];
+
+  /// Bytes of the staged file at the moment [publishFileTo] was called.
+  final List<List<int>> publishedToBytes = <List<int>>[];
+
+  /// Whether [publishFileTo] should fail.
+  bool publishToThrows = false;
+
+  /// Whether [publishFileTo] acts like Android 9 and older (returns null).
+  bool publishToUnsupported = false;
+
+  @override
+  Future<PublishedMedia?> publishFileTo({
+    required String sourcePath,
+    required String displayName,
+    required String mimeType,
+    required String relativePath,
+  }) async {
+    if (publishToThrows) {
+      throw const MediaScanException('publish refused by the fake');
+    }
+    if (publishToUnsupported) return null;
+    publishedTo.add('$relativePath/$displayName');
+    publishedToBytes.add(await File(sourcePath).readAsBytes());
+    return PublishedMedia(
+      uri: 'content://media/external/images/media/${publishedTo.length}',
+      path: '/storage/emulated/0/$relativePath/$displayName',
     );
   }
 

@@ -25,9 +25,10 @@ final imageResizeServiceProvider = Provider<ImageResizeService>((ref) {
   return const ImageResizeService();
 });
 
-/// Naming and atomic writing for every file this phase produces.
+/// Naming and writing for every file this phase produces. Gets the
+/// MediaStore channel so files are added through MediaStore on Android 10+.
 final outputNamingServiceProvider = Provider<OutputNamingService>((ref) {
-  return const OutputNamingService();
+  return OutputNamingService(mediaStore: ref.watch(mediaStoreChannelProvider));
 });
 
 /// The native WEBP encoder.
@@ -59,7 +60,10 @@ final pdfLayoutServiceProvider = Provider<PdfLayoutService>((ref) {
 
 /// The PDF document builder.
 final pdfExportServiceProvider = Provider<PdfExportService>((ref) {
+  final repository = ref.watch(mediaRepositoryProvider);
   return PdfExportService(
+    // Reads through MediaStore; a plain path read fails on Android 10.
+    readPage: repository.readOriginalBytes,
     conversionService: ref.watch(formatConversionServiceProvider),
     layoutService: ref.watch(pdfLayoutServiceProvider),
     namingService: ref.watch(outputNamingServiceProvider),
@@ -376,17 +380,17 @@ class PdfExportController extends StateNotifier<AsyncValue<PdfExportResult?>> {
        _reportProgress = reportProgress,
        super(const AsyncValue<PdfExportResult?>.data(null));
 
-  /// Builds the document from [imagePaths] and writes it beside the first.
+  /// Builds the document from [items], in page order.
   Future<void> export({
-    required List<String> imagePaths,
+    required List<MediaItem> items,
     required PdfExportOptions options,
   }) async {
     state = const AsyncValue<PdfExportResult?>.loading();
-    _reportProgress(PdfExportProgress(done: 0, total: imagePaths.length));
+    _reportProgress(PdfExportProgress(done: 0, total: items.length));
 
     try {
       final result = await _exportService.export(
-        imagePaths: imagePaths,
+        items: items,
         options: options,
         onProgress: (done, total) {
           if (!mounted) return;

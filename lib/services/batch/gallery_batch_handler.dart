@@ -67,10 +67,7 @@ class GalleryBatchHandler extends BatchItemHandler {
     if (action != BatchAction.exportPdf) return const <String>[];
 
     final result = await _pdfExport.export(
-      imagePaths: items
-          .map((item) => item.path)
-          .where((path) => path.isNotEmpty)
-          .toList(growable: false),
+      items: items.where((item) => item.isImage).toList(growable: false),
       options: options.pdf,
     );
     return <String>[result.path];

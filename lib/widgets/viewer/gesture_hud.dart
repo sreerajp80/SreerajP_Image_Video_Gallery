@@ -1,18 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/video/video_gesture_service.dart';
 
-/// Floating indicator shown while a brightness, volume, or seek drag is active.
+/// Floating indicator shown while brightness or volume changes, or after a skip.
 ///
 /// It is a plain presentation widget: the numbers and the label are worked out
 /// by `VideoGestureService` and handed in already finished.
 class GestureHud extends StatelessWidget {
-  /// What the drag is doing right now.
+  /// What the gesture is doing right now.
   final VideoGestureKind kind;
 
-  /// Brightness or volume level from 0 to 1, ignored for a seek.
+  /// Brightness or volume level from 0 to 1, ignored for a skip.
   final double level;
 
-  /// Text shown for a seek, such as `1:20 / 4:05`.
+  /// Text shown for a skip, such as `1:20 / 4:05`.
   final String? seekLabel;
 
   const GestureHud({
@@ -39,7 +39,7 @@ class GestureHud extends StatelessWidget {
             children: [
               Icon(_icon, color: Colors.white, size: 32),
               const SizedBox(height: 10),
-              if (kind == VideoGestureKind.seek)
+              if (_isSeek)
                 Text(
                   seekLabel ?? '',
                   style: const TextStyle(
@@ -72,6 +72,10 @@ class GestureHud extends StatelessWidget {
     );
   }
 
+  bool get _isSeek =>
+      kind == VideoGestureKind.seekForward ||
+      kind == VideoGestureKind.seekBackward;
+
   IconData get _icon {
     switch (kind) {
       case VideoGestureKind.brightness:
@@ -80,8 +84,10 @@ class GestureHud extends StatelessWidget {
         return level <= 0
             ? Icons.volume_off_outlined
             : Icons.volume_up_outlined;
-      case VideoGestureKind.seek:
+      case VideoGestureKind.seekForward:
         return Icons.fast_forward_outlined;
+      case VideoGestureKind.seekBackward:
+        return Icons.fast_rewind_outlined;
       case VideoGestureKind.none:
         return Icons.circle_outlined;
     }

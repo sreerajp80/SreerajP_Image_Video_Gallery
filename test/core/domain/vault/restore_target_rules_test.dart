@@ -70,4 +70,22 @@ void main() {
       expect(RestoreTargetRules.isAllowed(fallback, isVideo: true), isTrue);
     });
   });
+
+  test('a caller can pick its own fallback folder', () {
+    expect(
+      RestoreTargetRules.relativePathFor(
+        '/storage/emulated/0/Download/a.jpg',
+        isVideo: false,
+        fallback: 'Pictures/Other',
+      ),
+      'Pictures/Other',
+    );
+    expect(
+      RestoreTargetRules.relativePathFor(
+        '/storage/emulated/0/Download/a.jpg',
+        isVideo: false,
+      ),
+      RestoreTargetRules.fallback,
+    );
+  });
 }

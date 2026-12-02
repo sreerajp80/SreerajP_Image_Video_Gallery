@@ -31,7 +31,14 @@ class RestoreTargetRules {
 
   /// The MediaStore relative folder for an item first stored at
   /// [originalPath], e.g. `DCIM/Camera`.
-  static String relativePathFor(String originalPath, {required bool isVideo}) {
+  ///
+  /// [fallback] is used when that folder cannot take the file. The editor
+  /// passes its own folder; the vault keeps the default.
+  static String relativePathFor(
+    String originalPath, {
+    required bool isVideo,
+    String fallback = RestoreTargetRules.fallback,
+  }) {
     if (originalPath.isEmpty) return fallback;
     final folder = p.posix.dirname(originalPath);
     for (final root in _storageRoots) {

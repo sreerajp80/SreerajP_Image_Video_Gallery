@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/playback_state.dart';
 import 'package:in_sreerajp_imgvidgal/providers/viewer_providers.dart';
+import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/video/video_gesture_service.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/viewer/gesture_hud.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/viewer/video_controls_bar.dart';
@@ -42,7 +45,7 @@ class VideoPlayerView extends ConsumerStatefulWidget {
 }
 
 class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
-  /// What the active drag is doing, or none when no drag is running.
+  /// What the active gesture is doing, or none when nothing is running.
   VideoGestureKind _gestureKind = VideoGestureKind.none;
 
   /// Where the current drag started, used to pick brightness or volume.
@@ -51,8 +54,14 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
   /// Brightness or volume being changed, shown by the HUD.
   double _gestureLevel = 0;
 
-  /// Seek target while a horizontal drag is running.
+  /// Where the last double tap moved the playhead, shown by the HUD.
   Duration _seekTarget = Duration.zero;
+
+  /// Where the second tap of a double tap landed.
+  Offset _doubleTapPosition = Offset.zero;
+
+  /// Hides the skip indicator a moment after a double tap.
+  Timer? _seekHudTimer;
 
   /// Held in fields because `dispose` may no longer read providers.
   late final Future<void> Function(bool keepOn) _setKeepScreenOn;
@@ -87,6 +96,7 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
 
   @override
   void dispose() {
+    _seekHudTimer?.cancel();
     // The screen may sleep again as soon as this clip goes away.
     _setKeepScreenOn(false);
     super.dispose();
@@ -118,23 +128,26 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
   }
 
   void _onDragStart(DragStartDetails details) {
+    _seekHudTimer?.cancel();
     _dragStart = details.localPosition;
     _gestureKind = VideoGestureKind.none;
   }
 
+  /// A vertical drag changes brightness (left half) or volume (right half).
+  ///
+  /// Only vertical drags are read here. A sideways drag is left to the page
+  /// view, so the user can swipe to the next item while a clip is open.
   Future<void> _onDragUpdate(DragUpdateDetails details) async {
     final size = context.size;
     if (size == null) return;
 
     final gestures = ref.read(videoGestureServiceProvider);
-    final state = ref.read(videoPlaybackControllerProvider(widget.item));
 
-    // The first movement decides what the whole drag does, so the gesture does
-    // not flip between seeking and volume halfway through.
+    // Where the drag started decides what the whole drag does, so it does not
+    // flip between brightness and volume halfway through.
     if (_gestureKind == VideoGestureKind.none) {
       final kind = gestures.classify(
         startPosition: _dragStart,
-        delta: details.delta,
         surfaceSize: size,
       );
       if (kind == VideoGestureKind.none) return;
@@ -145,46 +158,73 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
           _gestureLevel = await _getBrightness();
         case VideoGestureKind.volume:
           _gestureLevel = await _volume.refresh();
-        case VideoGestureKind.seek:
-          _seekTarget = state.position;
         case VideoGestureKind.none:
+        case VideoGestureKind.seekForward:
+        case VideoGestureKind.seekBackward:
           return;
       }
       if (!mounted) return;
     }
 
+    final next = gestures.applyLevelDrag(
+      currentLevel: _gestureLevel,
+      deltaY: details.delta.dy,
+    );
     switch (_gestureKind) {
       case VideoGestureKind.brightness:
-        final next = gestures.applyLevelDrag(
-          currentLevel: _gestureLevel,
-          deltaY: details.delta.dy,
-        );
         await _setBrightness(next);
-        if (mounted) setState(() => _gestureLevel = next);
       case VideoGestureKind.volume:
-        final next = gestures.applyLevelDrag(
-          currentLevel: _gestureLevel,
-          deltaY: details.delta.dy,
-        );
         await _changeVolume(next);
-        if (mounted) setState(() => _gestureLevel = next);
-      case VideoGestureKind.seek:
-        final next = gestures.applySeekDrag(
-          position: _seekTarget,
-          duration: state.duration,
-          deltaX: details.delta.dx,
-        );
-        if (mounted) setState(() => _seekTarget = next);
       case VideoGestureKind.none:
+      case VideoGestureKind.seekForward:
+      case VideoGestureKind.seekBackward:
         return;
     }
+    if (mounted) setState(() => _gestureLevel = next);
   }
 
-  Future<void> _onDragEnd(DragEndDetails details) async {
-    if (_gestureKind == VideoGestureKind.seek) {
-      await _notifier.seekTo(_seekTarget);
-    }
+  void _onDragEnd(DragEndDetails details) {
     if (mounted) setState(() => _gestureKind = VideoGestureKind.none);
+  }
+
+  void _onDoubleTapDown(TapDownDetails details) {
+    _doubleTapPosition = details.localPosition;
+  }
+
+  /// Double tap on the right half skips forward, on the left half skips back.
+  Future<void> _onDoubleTap() async {
+    final size = context.size;
+    if (size == null) return;
+
+    final gestures = ref.read(videoGestureServiceProvider);
+    final state = ref.read(videoPlaybackControllerProvider(widget.item));
+    if (!state.isReady) return;
+
+    final kind = gestures.doubleTapKind(
+      tapX: _doubleTapPosition.dx,
+      surfaceWidth: size.width,
+    );
+    if (kind == VideoGestureKind.none) return;
+
+    final target = gestures.doubleTapSeek(
+      kind: kind,
+      position: state.position,
+      duration: state.duration,
+    );
+
+    _seekHudTimer?.cancel();
+    setState(() {
+      _gestureKind = kind;
+      _seekTarget = target;
+    });
+    _seekHudTimer = Timer(
+      const Duration(milliseconds: AppConstants.videoSeekHudMs),
+      () {
+        if (mounted) setState(() => _gestureKind = VideoGestureKind.none);
+      },
+    );
+
+    await _notifier.seekTo(target);
   }
 
   @override
@@ -207,9 +247,11 @@ class _VideoPlayerViewState extends ConsumerState<VideoPlayerView> {
 
     return GestureDetector(
       onTap: widget.onTap,
-      onPanStart: _onDragStart,
-      onPanUpdate: _onDragUpdate,
-      onPanEnd: _onDragEnd,
+      onDoubleTapDown: _onDoubleTapDown,
+      onDoubleTap: _onDoubleTap,
+      onVerticalDragStart: _onDragStart,
+      onVerticalDragUpdate: _onDragUpdate,
+      onVerticalDragEnd: _onDragEnd,
       child: ColoredBox(
         color: Colors.black,
         child: Stack(

@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -127,8 +126,22 @@ class _VaultViewerScreenState extends ConsumerState<VaultViewerScreen> {
       return;
     }
 
-    final controller = VideoPlayerController.file(File(path));
-    await controller.initialize();
+    // Falls back to the platform-view player on phones whose decoder cannot
+    // draw into the normal texture (see VideoControllerOpener).
+    final VideoPlayerController controller;
+    try {
+      controller = await ref.read(videoControllerOpenerProvider).openFile(path);
+    } catch (_) {
+      // Neither player could start this clip. The decrypted copy goes at
+      // once rather than waiting for the screen to close.
+      _shredWorkingFile();
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _errorKey = _errorMissing;
+      });
+      return;
+    }
     if (!mounted) {
       // The screen went while the clip was opening. Clean up rather than
       // leaving a decrypted file behind.

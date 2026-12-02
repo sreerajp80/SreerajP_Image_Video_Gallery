@@ -206,6 +206,24 @@ abstract class MediaStoreChannel {
     bool underPictures,
   });
 
+  /// Adds a staged photo (or PDF) to shared storage in [relativePath], a full
+  /// MediaStore folder such as `DCIM/Camera`.
+  ///
+  /// Returns null on Android 9 and older, which have no MediaStore folders;
+  /// the caller then writes the file itself, as those versions allow.
+  ///
+  /// Used by the editor, Convert, batch, PDF, GIF and video frame so a new
+  /// file lands beside its source, which a plain file write cannot do on
+  /// Android 10. A photo's folder must start with `DCIM` or `Pictures`; a
+  /// PDF's (`application/pdf`) with `Download`. Android checks both again.
+  /// Nothing is overwritten: MediaStore renames a clashing name.
+  Future<PublishedMedia?> publishFileTo({
+    required String sourcePath,
+    required String displayName,
+    required String mimeType,
+    required String relativePath,
+  });
+
   /// Free space on the shared storage, in bytes, or null when unknown.
   ///
   /// Needs no permission. Used before and during a Wi-Fi receive.
@@ -376,6 +394,32 @@ class PlatformMediaStoreChannel implements MediaStoreChannel {
       uri: result['uri'] as String? ?? '',
       path: result['path'] as String?,
       usedMediaStore: result['usedMediaStore'] as bool? ?? false,
+    );
+  }
+
+  @override
+  Future<PublishedMedia?> publishFileTo({
+    required String sourcePath,
+    required String displayName,
+    required String mimeType,
+    required String relativePath,
+  }) async {
+    final result =
+        await _invoke<Map<Object?, Object?>>('publishFileTo', <String, Object?>{
+          'sourcePath': sourcePath,
+          'displayName': displayName,
+          'mimeType': mimeType,
+          'relativePath': relativePath,
+        });
+
+    if (result == null) {
+      throw const MediaScanException('The file could not be published');
+    }
+    if (result['supported'] == false) return null;
+    return PublishedMedia(
+      uri: result['uri'] as String? ?? '',
+      path: result['path'] as String?,
+      usedMediaStore: result['usedMediaStore'] as bool? ?? true,
     );
   }
 

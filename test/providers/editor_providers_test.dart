@@ -1,12 +1,21 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/crop_transform.dart';
+import 'package:in_sreerajp_imgvidgal/models/editor/edit_session.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/filter_preset.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/markup_layer.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/redaction_region.dart';
+import 'package:in_sreerajp_imgvidgal/models/editor/rendered_pixels.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/tone_adjustments.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/watermark_config.dart';
+import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/providers/editor_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/editor/crop_transform_service.dart';
 
 EditSessionNotifier buildNotifier() => EditSessionNotifier(
@@ -250,6 +259,136 @@ void main() {
       final second = notifier.state;
 
       expect(first == second, isFalse);
+    });
+  });
+
+  group('preview source and filter pictures', () {
+    final stamp = DateTime(2026, 12, 2);
+    final item = MediaItem(
+      id: 'big-1',
+      path: '/DCIM/Camera/big.jpg',
+      displayName: 'big.jpg',
+      mediaType: MediaType.image,
+      mimeType: 'image/jpeg',
+      size: 1024,
+      dateAdded: stamp,
+      dateModified: stamp,
+      width: 2400,
+      height: 1200,
+    );
+
+    const side = 720;
+    final key = EditorImageKey(item: item, previewSide: side);
+
+    ProviderContainer containerWith(
+      Uint8List? original, {
+      Uint8List? galleryThumbnail,
+    }) {
+      final container = ProviderContainer(
+        overrides: [
+          editorSourceBytesProvider.overrideWith((ref, _) async => original),
+          thumbnailProvider.overrideWith((ref, _) async => galleryThumbnail),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    Uint8List jpeg(int width, int height) => Uint8List.fromList(
+      img.encodeJpg(img.Image(width: width, height: height), quality: 80),
+    );
+
+    test('the working copy is the size the screen asked for', () async {
+      final container = containerWith(jpeg(2400, 1200));
+      final sub = container.listen(editorPreviewSourceProvider(key), (_, _) {});
+      addTearDown(sub.close);
+
+      final small = await container.read(
+        editorPreviewSourceProvider(key).future,
+      );
+      final decoded = img.decodeImage(small!)!;
+
+      expect(decoded.width, side);
+      expect(decoded.height, side ~/ 2);
+    });
+
+    test('a preview is raw pixels from the worker', () async {
+      final container = containerWith(jpeg(2400, 1200));
+      final request = PreviewRequest(
+        image: key,
+        session: EditSession(
+          mediaId: item.id,
+          filter: const FilterPreset(id: FilterPresetId.mono),
+        ),
+      );
+      // The first value is the quick draft; wait for the sharp picture.
+      final values = <RenderedPixels>[];
+      final done = Completer<void>();
+      final sub = container.listen(editorPreviewProvider(request), (_, next) {
+        final pixels = next.value;
+        if (pixels == null) return;
+        values.add(pixels);
+        if (!pixels.isDraft && !done.isCompleted) done.complete();
+      });
+      addTearDown(sub.close);
+      await done.future.timeout(const Duration(seconds: 20));
+
+      expect(values.first.isDraft, isTrue);
+      expect(values.first.width, side ~/ 3);
+      final sharp = values.last;
+      expect(sharp.isValid, isTrue);
+      expect(sharp.width, side);
+    });
+
+    test('nothing is rendered before anything is edited', () async {
+      final container = containerWith(jpeg(400, 200));
+      final request = PreviewRequest(
+        image: key,
+        session: EditSession(mediaId: item.id),
+      );
+      final sub = container.listen(editorPreviewProvider(request), (_, _) {});
+      addTearDown(sub.close);
+
+      expect(
+        await container.read(editorPreviewProvider(request).future),
+        isNull,
+      );
+    });
+
+    test('filter pictures come from the gallery thumbnail', () async {
+      // No original at all: only the gallery thumbnail can make them.
+      final container = containerWith(null, galleryThumbnail: jpeg(256, 128));
+      final sub = container.listen(filterThumbnailsProvider(item), (_, _) {});
+      addTearDown(sub.close);
+
+      final pictures = await container.read(
+        filterThumbnailsProvider(item).future,
+      );
+
+      expect(pictures, hasLength(FilterPresetId.values.length));
+    });
+
+    test('with no gallery thumbnail they fall back to the original', () async {
+      final container = containerWith(jpeg(400, 200));
+      final sub = container.listen(filterThumbnailsProvider(item), (_, _) {});
+      addTearDown(sub.close);
+
+      final pictures = await container.read(
+        filterThumbnailsProvider(item).future,
+      );
+
+      expect(pictures, hasLength(FilterPresetId.values.length));
+    });
+
+    test('an unreadable photo gives null instead of an error', () async {
+      final container = containerWith(Uint8List.fromList([1, 2, 3]));
+      final sub = container.listen(editorPreviewSourceProvider(key), (_, _) {});
+      addTearDown(sub.close);
+
+      expect(
+        await container.read(editorPreviewSourceProvider(key).future),
+        isNull,
+      );
     });
   });
 }

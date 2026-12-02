@@ -296,6 +296,17 @@ class AppLocalizationsMl extends AppLocalizations {
   String get tooltipEditorResetAll => 'എല്ലാം പഴയപടിയാക്കുക';
 
   @override
+  String get tooltipEditorHoldOriginal => 'യഥാർഥം കാണാൻ അമർത്തിപ്പിടിക്കുക';
+
+  @override
+  String get labelEditorApplying => 'മാറ്റം പ്രയോഗിക്കുന്നു';
+
+  @override
+  String labelA11yFilterPreview(String name) {
+    return '$name ഫിൽട്ടർ';
+  }
+
+  @override
   String get titleEditorDiscard => 'മാറ്റങ്ങൾ ഉപേക്ഷിക്കണോ?';
 
   @override
@@ -803,6 +814,10 @@ class AppLocalizationsMl extends AppLocalizations {
 
   @override
   String get errorPdfFailed => 'PDF ഉണ്ടാക്കാൻ കഴിഞ്ഞില്ല';
+
+  @override
+  String get errorPdfNothingReadable =>
+      'തിരഞ്ഞെടുത്ത ഫോട്ടോകളിൽ ഒന്നും വായിക്കാൻ കഴിഞ്ഞില്ല';
 
   @override
   String get titleVideoToolsOpen => 'വീഡിയോ ഉപകരണങ്ങൾ';

@@ -634,6 +634,24 @@ abstract class AppLocalizations {
   /// **'Reset all'**
   String get tooltipEditorResetAll;
 
+  /// Round button on the editor photo; while held, the photo before any edit is shown
+  ///
+  /// In en, this message translates to:
+  /// **'Hold to see original'**
+  String get tooltipEditorHoldOriginal;
+
+  /// Screen reader label of the small spinner on the editor photo while a filter or adjustment is being drawn
+  ///
+  /// In en, this message translates to:
+  /// **'Applying edit'**
+  String get labelEditorApplying;
+
+  /// Screen-reader label for one picture tile on the filter strip
+  ///
+  /// In en, this message translates to:
+  /// **'{name} filter'**
+  String labelA11yFilterPreview(String name);
+
   /// Title of the dialog shown when leaving with unsaved edits
   ///
   /// In en, this message translates to:
@@ -1641,6 +1659,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The PDF could not be created'**
   String get errorPdfFailed;
+
+  /// Shown when the PDF export fails because not one chosen photo could be opened
+  ///
+  /// In en, this message translates to:
+  /// **'None of the chosen photos could be read'**
+  String get errorPdfNothingReadable;
 
   /// Tooltip on the viewer button that opens the video tools
   ///
