@@ -19,6 +19,7 @@ import 'package:in_sreerajp_imgvidgal/models/media/media_delete_result.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/batch_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/trash_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/batch/batch_action_bar.dart';
 import 'package:in_sreerajp_imgvidgal/core/l10n/sanskrit_fallback_delegates.dart';
 
@@ -201,15 +202,19 @@ void main() {
     },
   );
 
+  /// Picks "Move to trash" for one selected item. [askFirst] is the "Ask
+  /// before deleting" setting; most tests turn it off to reach the result.
   Future<List<List<String>>> runTrash(
     WidgetTester tester,
-    BatchOutcome outcome,
-  ) async {
+    BatchOutcome outcome, {
+    bool askFirst = false,
+  }) async {
     final restored = <List<String>>[];
     final item = _sampleItem('photo1');
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          confirmDestructiveProvider.overrideWithValue(askFirst),
           selectedMediaProvider.overrideWith((ref) async => [item]),
           batchControllerProvider.overrideWith(
             (ref) => _FakeBatchController(ref, outcome),
@@ -233,6 +238,45 @@ void main() {
     await tester.pumpAndSettle();
     return restored;
   }
+
+  testWidgets('"Ask before deleting" on: a trash move asks once more', (
+    tester,
+  ) async {
+    await runTrash(
+      tester,
+      const BatchOutcome(
+        action: BatchAction.moveToTrash,
+        succeededIds: <String>['photo1'],
+      ),
+      askFirst: true,
+    );
+
+    expect(find.text('Are you sure?'), findsOneWidget);
+    expect(find.text('1 item moved to trash'), findsNothing);
+
+    // Cancel: nothing runs.
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Are you sure?'), findsNothing);
+    expect(find.text('1 item moved to trash'), findsNothing);
+  });
+
+  testWidgets('"Ask before deleting" on: Continue moves to the trash', (
+    tester,
+  ) async {
+    await runTrash(
+      tester,
+      const BatchOutcome(
+        action: BatchAction.moveToTrash,
+        succeededIds: <String>['photo1'],
+      ),
+      askFirst: true,
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 item moved to trash'), findsOneWidget);
+  });
 
   testWidgets('a clean trash shows an Undo bar instead of the sheet', (
     tester,

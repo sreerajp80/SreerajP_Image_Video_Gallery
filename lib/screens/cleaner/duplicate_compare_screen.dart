@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/duplicate/duplicate_group.dart';
 import 'package:in_sreerajp_imgvidgal/providers/duplicate_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/cleaner/comparison_pane.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/cleaner/keep_best_bar.dart';
 
@@ -113,24 +114,28 @@ class DuplicateCompareScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final count = group.items.length - 1;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.titleCompareConfirm(count)),
-        content: Text(l10n.bodyCompareConfirm),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.actionCompareCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.actionCompareConfirm),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    // The copies only go to the trash, so this question follows "Ask before
+    // deleting".
+    if (ref.read(confirmDestructiveProvider)) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.titleCompareConfirm(count)),
+          content: Text(l10n.bodyCompareConfirm),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.actionCompareCancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.actionCompareConfirm),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
 
     final moved = await ref
         .read(duplicateCleanupControllerProvider.notifier)

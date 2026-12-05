@@ -192,10 +192,9 @@ class BatchActionBar extends ConsumerWidget {
       if (!ref.read(vaultLockControllerProvider).isUnlocked) return;
     }
 
-    // Delete asks first how: to the trash, or for good. Picking "Move to
-    // trash" in the sheet is the confirmation, so the usual second question
-    // is skipped for it.
-    var confirmedBySheet = false;
+    // Delete asks first how: to the trash, or for good. A permanent delete
+    // always asks again. A trash move asks again only while "Ask before
+    // deleting" is on, like every other action that can be undone.
     if (action == BatchAction.moveToTrash) {
       final choice = await showDeleteChoiceSheet(
         context,
@@ -207,15 +206,16 @@ class BatchActionBar extends ConsumerWidget {
         await _deletePermanently(context, ref, items);
         return;
       }
-      confirmedBySheet = true;
     }
 
     final options = await _gatherOptions(context, ref, action);
     if (options == null) return;
     if (!context.mounted) return;
 
-    if (!confirmedBySheet &&
-        ref.read(batchActionRulesProvider).needsConfirmation(action)) {
+    final askFirst = ref.read(confirmDestructiveProvider);
+    if (ref
+        .read(batchActionRulesProvider)
+        .needsConfirmation(action, askFirst: askFirst)) {
       final confirmed = await _confirm(
         context,
         l10n,

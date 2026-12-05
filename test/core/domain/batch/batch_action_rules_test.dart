@@ -185,7 +185,21 @@ void main() {
         BatchAction.moveToVault,
         BatchAction.moveToTrash,
       ]) {
-        expect(_rules.needsConfirmation(action), isTrue, reason: action.name);
+        expect(
+          _rules.needsConfirmation(action, askFirst: true),
+          isTrue,
+          reason: action.name,
+        );
+      }
+    });
+
+    test('is false for every action when "Ask before deleting" is off', () {
+      for (final action in BatchAction.values) {
+        expect(
+          _rules.needsConfirmation(action, askFirst: false),
+          isFalse,
+          reason: action.name,
+        );
       }
     });
 
@@ -198,7 +212,11 @@ void main() {
         BatchAction.unfavourite,
         BatchAction.transfer,
       ]) {
-        expect(_rules.needsConfirmation(action), isFalse, reason: action.name);
+        expect(
+          _rules.needsConfirmation(action, askFirst: true),
+          isFalse,
+          reason: action.name,
+        );
       }
     });
   });

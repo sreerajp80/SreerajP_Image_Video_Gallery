@@ -231,9 +231,14 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
 
   /// Moves this item into the trash with an undo action.
   ///
-  /// No extra confirmation: picking "Move to trash" in the choice sheet was
-  /// the deliberate step, and the snackbar can undo it.
+  /// Asks once more first while "Ask before deleting" is on. When it is off,
+  /// picking "Move to trash" in the choice sheet is enough, and the snackbar
+  /// can undo it.
   Future<void> _moveToTrash(MediaItem item) async {
+    if (ref.read(confirmDestructiveProvider)) {
+      final agreed = await confirmViewerMoveToTrash(context);
+      if (!agreed || !mounted) return;
+    }
     final l10n = AppLocalizations.of(context)!;
     final actions = ref.read(viewerActionsProvider);
     await actions.moveToTrash(item.id);
@@ -331,8 +336,11 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
       if (!ref.read(vaultLockControllerProvider).isUnlocked) return;
     }
 
-    final agreed = await confirmViewerMoveToVault(context);
-    if (!agreed || !mounted) return;
+    // The original is kept, so this question follows "Ask before deleting".
+    if (ref.read(confirmDestructiveProvider)) {
+      final agreed = await confirmViewerMoveToVault(context);
+      if (!agreed || !mounted) return;
+    }
 
     await ref.read(vaultBatchControllerProvider.notifier).import(<MediaItem>[
       item,

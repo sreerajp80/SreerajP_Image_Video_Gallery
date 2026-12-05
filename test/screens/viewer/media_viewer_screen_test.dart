@@ -8,6 +8,7 @@ import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_intent_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/timeline_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/viewer_providers.dart';
 import 'package:in_sreerajp_imgvidgal/screens/viewer/media_viewer_screen.dart';
@@ -31,6 +32,7 @@ void main() {
     Locale locale = const Locale('en'),
     String? openId,
     bool openFromLauncher = false,
+    bool? askFirst,
   }) {
     final viewer = MediaViewerScreen(mediaId: openId ?? items.first.id);
     return ProviderScope(
@@ -57,6 +59,8 @@ void main() {
           thumbnailProvider(item).overrideWith((ref) => Uint8List(0)),
         ],
         viewerPageIndexProvider.overrideWith((ref) => 0),
+        if (askFirst != null)
+          confirmDestructiveProvider.overrideWithValue(askFirst),
       ],
       child: MaterialApp(
         locale: locale,
@@ -70,6 +74,60 @@ void main() {
   Widget createViewerWidget({required MediaItem item}) {
     return createMultiViewerWidget(items: [item]);
   }
+
+  /// Opens one photo, taps Delete, and picks "Move to trash" in the sheet.
+  Future<void> pickMoveToTrash(
+    WidgetTester tester, {
+    required bool askFirst,
+  }) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    _trashedIds.clear();
+
+    await tester.pumpWidget(
+      createMultiViewerWidget(items: [testImage], askFirst: askFirst),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('delete_choice_trash')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('"Ask before deleting" on: Move to trash asks once more', (
+    tester,
+  ) async {
+    await pickMoveToTrash(tester, askFirst: true);
+
+    expect(find.text('Move to trash?'), findsOneWidget);
+    expect(_trashedIds, isEmpty);
+
+    // Cancel: the photo stays.
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Move to trash?'), findsNothing);
+    expect(_trashedIds, isEmpty);
+  });
+
+  testWidgets('"Ask before deleting" on: confirming moves it to the trash', (
+    tester,
+  ) async {
+    await pickMoveToTrash(tester, askFirst: true);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Move to trash'));
+    await tester.pumpAndSettle();
+    expect(_trashedIds, <String>[testImage.id]);
+  });
+
+  testWidgets('"Ask before deleting" off: Move to trash does not ask again', (
+    tester,
+  ) async {
+    await pickMoveToTrash(tester, askFirst: false);
+
+    expect(find.text('Move to trash?'), findsNothing);
+    expect(_trashedIds, <String>[testImage.id]);
+  });
 
   testWidgets('a snackbar left over from the last screen is cleared', (
     tester,
@@ -372,7 +430,16 @@ class _FakeViewerActions extends ViewerActions {
   Future<void> toggleFavorite(String id) async {
     _testRef.read(_reloadCountProvider.notifier).state++;
   }
+
+  @override
+  Future<void> moveToTrash(String id) async => _trashedIds.add(id);
+
+  @override
+  Future<void> restoreFromTrash(String id) async {}
 }
+
+/// The ids the fake viewer actions were asked to move to the trash.
+final List<String> _trashedIds = <String>[];
 
 /// Shows a snackbar that would never hide by itself, then opens the viewer.
 class _Launcher extends StatelessWidget {

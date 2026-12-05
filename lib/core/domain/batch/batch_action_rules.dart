@@ -172,8 +172,11 @@ class BatchActionRules {
   /// Whether the action should ask for a second confirmation.
   ///
   /// True for anything that writes a file, moves an original, or takes media
-  /// out of the gallery. Hard rule 4 says nothing destructive happens without
-  /// the user saying so plainly, and this is where that is decided once.
-  bool needsConfirmation(BatchAction action) =>
-      action.touchesFiles || action == BatchAction.moveToTrash;
+  /// out of the gallery, while [askFirst] (the "Ask before deleting" setting)
+  /// is on. Every action here can be undone: new files sit beside the
+  /// originals, the vault keeps the original, and the trash can be restored.
+  /// So the user may turn this question off. A permanent delete never comes
+  /// through here; it always asks (hard rule 4).
+  bool needsConfirmation(BatchAction action, {required bool askFirst}) =>
+      askFirst && (action.touchesFiles || action == BatchAction.moveToTrash);
 }

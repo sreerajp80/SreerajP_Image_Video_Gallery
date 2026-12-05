@@ -647,6 +647,7 @@ test/
 | Backup contents | Metadata only, not media bytes | Small, fast archive; transfer covers media | A backup alone cannot restore photos |
 | Settings storage | JSON file, plus `shared_preferences` for the language only | One small file, loaded before first frame; the language key is where §8.4 says | Two stores to read at launch |
 | Crypto | Kotlin (Keystore, `javax.crypto`) over a channel | Hardware-backed keys; no Dart crypto package | Platform-specific code |
+| "Ask before deleting" (`confirmDestructiveProvider`) | Controls only the extra question for actions that can be undone: move to trash (viewer, batch), batch new files and move to vault, viewer move to vault, duplicate copies to trash. Batch actions decide through `BatchActionRules.needsConfirmation(askFirst:)` | Hard rule 4: anything that cannot be undone (delete permanently, empty trash, vault delete, shred, discard edits, delete album) always asks, whatever the switch says | On by default, so a trash move takes one more tap |
 
 ---
 
