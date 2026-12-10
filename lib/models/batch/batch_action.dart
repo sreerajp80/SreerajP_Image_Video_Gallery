@@ -41,6 +41,12 @@ enum BatchAction {
   /// Offer everything selected to a paired device.
   transfer(accepts: _everything, needsAllAccepted: true),
 
+  /// Hand everything selected to another app through Android's share sheet.
+  ///
+  /// Like [transfer], not a batch run: the action bar opens the sheet with
+  /// the items' own MediaStore addresses. Nothing is copied or changed.
+  share(accepts: _everything, needsAllAccepted: true),
+
   /// Move everything selected to the trash.
   ///
   /// Nothing is erased: the rows are flagged and the files stay on disk, so

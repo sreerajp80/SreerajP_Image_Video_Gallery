@@ -143,6 +143,10 @@ class GalleryBatchHandler extends BatchItemHandler {
         // by navigating; there is nothing to do per file here.
         return null;
 
+      case BatchAction.share:
+        // The action bar opens the share sheet itself; nothing per file.
+        return null;
+
       case BatchAction.exportPdf:
         // Handled entirely by begin().
         return null;

@@ -1431,6 +1431,15 @@ class AppLocalizationsMl extends AppLocalizations {
   String get errorSetWallpaperFailed => 'വാൾപേപ്പർ സ്ക്രീൻ തുറക്കാനായില്ല.';
 
   @override
+  String get labelShare => 'പങ്കിടുക';
+
+  @override
+  String get titleShareChooser => 'ഇതിലൂടെ പങ്കിടുക';
+
+  @override
+  String get errorShareFailed => 'പങ്കിടൽ പട്ടിക തുറക്കാനായില്ല.';
+
+  @override
   String get emptyAlbumPicker => 'നിങ്ങൾക്ക് ഇതുവരെ ആൽബങ്ങളില്ല';
 
   @override

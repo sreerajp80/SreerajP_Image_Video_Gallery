@@ -139,6 +139,7 @@ class BatchController extends StateNotifier<AsyncValue<BatchOutcome?>> {
       case BatchAction.watermark:
       case BatchAction.exportPdf:
       case BatchAction.transfer:
+      case BatchAction.share:
         // These write new files rather than changing rows. The next scan
         // picks them up; nothing on screen is stale until then.
         break;

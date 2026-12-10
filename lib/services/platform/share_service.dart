@@ -3,13 +3,19 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
 import 'package:in_sreerajp_imgvidgal/core/logging/app_logger.dart';
 
 /// Service providing offline media sharing via Android's native ACTION_SEND sheet.
+///
+/// Two ways out:
+/// - [shareMediaUris] hands gallery items to another app by their own
+///   MediaStore address. Nothing is copied; the other app gets a one-time
+///   read grant for exactly those items.
+/// - [shareFile] / [shareBytes] share a file the app made itself (a cleaned
+///   copy, for example), written into the [shareFolderName] cache folder.
 class ShareService {
-  static const MethodChannel _channel = MethodChannel(
-    'in.sreerajp.imgvidgal/intents',
-  );
+  final MethodChannel _channel;
 
   /// The cache sub-folder every shared file is written to.
   ///
@@ -22,7 +28,41 @@ class ShareService {
 
   const ShareService({
     Future<Directory> Function() cacheDirectory = getTemporaryDirectory,
-  }) : _cacheDirectory = cacheDirectory;
+    MethodChannel channel = const MethodChannel(AppConstants.intentChannelName),
+  }) : _cacheDirectory = cacheDirectory,
+       _channel = channel;
+
+  /// Opens the share sheet for gallery items, by their MediaStore addresses.
+  ///
+  /// [uris] must all be `content://media/...` addresses; Kotlin refuses
+  /// anything else, and refuses more than
+  /// [AppConstants.batchMaxSelectionSize] at once. [chooserTitle] titles the
+  /// sheet. Returns whether the sheet opened; never throws.
+  Future<bool> shareMediaUris({
+    required List<String> uris,
+    required String mimeType,
+    required String chooserTitle,
+  }) async {
+    if (uris.isEmpty) return false;
+    try {
+      final opened = await _channel.invokeMethod<bool>(
+        'shareMediaUris',
+        <String, Object?>{
+          'uris': uris,
+          'mimeType': mimeType,
+          'chooserTitle': chooserTitle,
+        },
+      );
+      return opened ?? false;
+    } on PlatformException catch (error) {
+      // The code only (bad_uri, too_many, no_app): never an address.
+      AppLogger.warning('Opening the share sheet failed: ${error.code}');
+      return false;
+    } on MissingPluginException {
+      AppLogger.warning('Opening the share sheet failed: no plugin');
+      return false;
+    }
+  }
 
   /// Shares an existing file on disk through the system share sheet.
   ///

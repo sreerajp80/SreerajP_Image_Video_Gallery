@@ -1649,6 +1649,9 @@
   "labelSetAsWallpaper": "വാൾപേപ്പറാക്കുക",
   "titleSetAsChooser": "ഇങ്ങനെ ഉപയോഗിക്കുക",
   "errorSetWallpaperFailed": "വാൾപേപ്പർ സ്ക്രീൻ തുറക്കാനായില്ല.",
+  "labelShare": "പങ്കിടുക",
+  "titleShareChooser": "ഇതിലൂടെ പങ്കിടുക",
+  "errorShareFailed": "പങ്കിടൽ പട്ടിക തുറക്കാനായില്ല.",
   "@titleAlbumPicker": {
     "description": "Title of the add-to-album sheet"
   },

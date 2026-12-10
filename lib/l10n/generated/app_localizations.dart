@@ -2764,6 +2764,24 @@ abstract class AppLocalizations {
   /// **'Could not open the wallpaper screen.'**
   String get errorSetWallpaperFailed;
 
+  /// Viewer top-bar button and multi-select action that open Android's share sheet to send photos or videos to another app
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get labelShare;
+
+  /// Title of Android's app list shown when sharing photos or videos
+  ///
+  /// In en, this message translates to:
+  /// **'Share with'**
+  String get titleShareChooser;
+
+  /// Shown when Android's share sheet could not be opened for the chosen items
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the share list.'**
+  String get errorShareFailed;
+
   /// Shown when there is nothing to tick
   ///
   /// In en, this message translates to:

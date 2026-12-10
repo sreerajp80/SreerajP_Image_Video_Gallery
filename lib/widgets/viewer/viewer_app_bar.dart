@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/share/share_rules.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/viewer/wallpaper_rules.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/common/adaptive_directionality.dart';
@@ -27,6 +28,10 @@ class ViewerAppBar extends StatelessWidget {
   /// given and [canSetAsWallpaper] allows the item.
   final VoidCallback? onSetAsWallpaper;
 
+  /// Opens Android's share sheet for this item. The button shows only when
+  /// this is given and [canShareItem] allows the item.
+  final VoidCallback? onShare;
+
   const ViewerAppBar({
     super.key,
     required this.item,
@@ -45,6 +50,7 @@ class ViewerAppBar extends StatelessWidget {
     required this.onOpenNotes,
     required this.onPrivacyScrubber,
     this.onSetAsWallpaper,
+    this.onShare,
   });
 
   @override
@@ -114,6 +120,12 @@ class ViewerAppBar extends StatelessWidget {
                         : l10n.labelViewerAddFavorite,
                     onPressed: onToggleFavorite,
                   ),
+                  if (onShare != null && canShareItem(item))
+                    _ViewerCircleButton(
+                      icon: Icons.share_outlined,
+                      tooltip: l10n.labelShare,
+                      onPressed: onShare!,
+                    ),
                   _ViewerCircleButton(
                     icon: Icons.shield_outlined,
                     tooltip: l10n.tooltipPrivacyScrubberTitle,

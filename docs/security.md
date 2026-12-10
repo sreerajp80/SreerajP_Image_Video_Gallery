@@ -470,6 +470,15 @@ every release ([release_process.md](release_process.md) §6).
   Dart (`canSetAsWallpaper`) and again in Kotlin (`IntentChannelHandler.setAsWallpaper`), so vault,
   cache or file-provider files can never be handed out this way. The app never writes the wallpaper
   itself, so it does not need, and does not declare, `SET_WALLPAPER`.
+- **Share to other apps:** the viewer's Share button and the multi-select Share action open
+  Android's share sheet (`ACTION_SEND` for one item, `ACTION_SEND_MULTIPLE` for many). Nothing is
+  copied: what leaves the app is a read-only grant for the items' own MediaStore addresses, also
+  set as `ClipData` so the grant covers every item. Only `content://media/...` is accepted, checked
+  in Dart (`canShareItem`) and again in Kotlin (`IntentChannelHandler.shareMediaUris`), which also
+  refuses more than 500 items. Trash and vault items are never offered. The original file goes out
+  as it is, EXIF and GPS included; the privacy sheet's cleaned-copy share (through the
+  `cache/shared_media/` file provider) stays the way to share without them. Only the error code
+  is logged, never an address.
 - **Randomness:** GPS blurring uses `Random.secure()` by default, because the offset is what hides
   a home address.
 - **Root detection:** none. Rooted devices are out of scope (§3).

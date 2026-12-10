@@ -126,7 +126,7 @@ class BatchActionRules {
   /// the edge of the screen.
   static const List<BatchAction> quickActions = <BatchAction>[
     BatchAction.transfer,
-    BatchAction.favourite,
+    BatchAction.share,
     BatchAction.addToAlbum,
     BatchAction.moveToTrash,
   ];
@@ -137,9 +137,10 @@ class BatchActionRules {
   /// new files. Every action not in [quickActions] appears here exactly once.
   static const List<List<BatchAction>> moreActionGroups = <List<BatchAction>>[
     <BatchAction>[
+      BatchAction.favourite,
+      BatchAction.unfavourite,
       BatchAction.addTags,
       BatchAction.removeTags,
-      BatchAction.unfavourite,
       BatchAction.moveToVault,
     ],
     <BatchAction>[

@@ -6,7 +6,7 @@ import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/viewer/viewer_app_bar.dart';
 import '../../helpers/locale_checks.dart';
 
-MediaItem item(MediaType type) {
+MediaItem item(MediaType type, {bool isTrash = false}) {
   return MediaItem(
     id: '42',
     path: '/storage/emulated/0/DCIM/a.jpg',
@@ -17,14 +17,16 @@ MediaItem item(MediaType type) {
     size: 10,
     dateAdded: DateTime(2026),
     dateModified: DateTime(2026),
+    isTrash: isTrash,
   );
 }
 
-Future<void> openMenu(
+Future<void> pumpBar(
   WidgetTester tester,
   MediaItem media, {
   Locale locale = const Locale('en'),
   VoidCallback? onSetAsWallpaper,
+  VoidCallback? onShare,
 }) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -55,9 +57,24 @@ Future<void> openMenu(
           onOpenNotes: noop,
           onPrivacyScrubber: noop,
           onSetAsWallpaper: onSetAsWallpaper,
+          onShare: onShare,
         ),
       ),
     ),
+  );
+}
+
+Future<void> openMenu(
+  WidgetTester tester,
+  MediaItem media, {
+  Locale locale = const Locale('en'),
+  VoidCallback? onSetAsWallpaper,
+}) async {
+  await pumpBar(
+    tester,
+    media,
+    locale: locale,
+    onSetAsWallpaper: onSetAsWallpaper,
   );
   await tester.tap(find.byIcon(Icons.more_vert));
   await tester.pumpAndSettle();
@@ -90,6 +107,38 @@ void main() {
     await openMenu(tester, item(MediaType.image));
 
     expect(find.byIcon(Icons.wallpaper_outlined), findsNothing);
+  });
+
+  group('Share button', () {
+    testWidgets('a photo and a video both show it, and tapping calls it', (
+      tester,
+    ) async {
+      for (final type in <MediaType>[MediaType.image, MediaType.video]) {
+        var calls = 0;
+        await pumpBar(tester, item(type), onShare: () => calls++);
+
+        expect(find.byTooltip('Share'), findsOneWidget, reason: type.name);
+        await tester.tap(find.byIcon(Icons.share_outlined));
+        await tester.pump();
+        expect(calls, 1, reason: type.name);
+      }
+    });
+
+    testWidgets('an item in the trash does not show it', (tester) async {
+      await pumpBar(
+        tester,
+        item(MediaType.image, isTrash: true),
+        onShare: () {},
+      );
+
+      expect(find.byIcon(Icons.share_outlined), findsNothing);
+    });
+
+    testWidgets('no callback means no button', (tester) async {
+      await pumpBar(tester, item(MediaType.image));
+
+      expect(find.byIcon(Icons.share_outlined), findsNothing);
+    });
   });
 
   group('every declared language', () {

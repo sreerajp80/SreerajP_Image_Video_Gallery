@@ -366,6 +366,11 @@ The index list lives in `DatabaseHelper`. Update this table when you add one.
   through `AppScreenProtection` in `MaterialApp.builder`.
 - **Deep-link support:** no web deep links. The app does accept "open with" intents for images
   and videos from other apps, and routes them to the viewer.
+- **Sharing out:** the viewer and the multi-select bar send items to other apps through
+  Android's share sheet. `core/domain/share/share_rules.dart` decides what may be shared and with
+  which MIME type; `ShareService.shareMediaUris` calls the Kotlin `shareMediaUris` method on the
+  intents channel, which hands out the items' own MediaStore addresses (no copy). See
+  `security.md` §10 (Android).
 
 ```text
 / (Home shell: timeline, albums, and the rest of the main tabs)

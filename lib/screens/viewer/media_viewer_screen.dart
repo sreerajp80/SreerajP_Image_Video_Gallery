@@ -5,12 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/share/share_rules.dart';
 import 'package:in_sreerajp_imgvidgal/core/routing/app_router.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/viewer_transform.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_intent_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/privacy_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/timeline_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/trash_providers.dart';
@@ -325,6 +327,29 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(l10n.errorSetWallpaperFailed)));
+  }
+
+  /// Opens Android's share sheet for this one item.
+  ///
+  /// The item goes out by its own MediaStore address with a one-time read
+  /// grant, so nothing is copied, even for a large video. The original file
+  /// is only read by the app the user picks.
+  Future<void> _share(MediaItem item) async {
+    final l10n = AppLocalizations.of(context)!;
+    final uri = item.uri;
+    if (uri == null || !canShareItem(item)) return;
+
+    final opened = await ref
+        .read(shareServiceProvider)
+        .shareMediaUris(
+          uris: <String>[uri],
+          mimeType: shareMimeTypeFor(<MediaItem>[item]),
+          chooserTitle: l10n.titleShareChooser,
+        );
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(l10n.errorShareFailed)));
   }
 
   Future<void> _moveToVault(MediaItem item) async {
@@ -679,6 +704,7 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
                     onPrivacyScrubber: () =>
                         MediaPrivacySheet.show(context, currentItem),
                     onSetAsWallpaper: () => _setAsWallpaper(currentItem),
+                    onShare: () => _share(currentItem),
                   ),
                 ),
               ),

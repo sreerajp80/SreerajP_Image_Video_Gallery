@@ -1432,6 +1432,15 @@ class AppLocalizationsSa extends AppLocalizations {
   String get errorSetWallpaperFailed => 'पृष्ठचित्रपटलम् उद्घाटयितुं न शक्यते।';
 
   @override
+  String get labelShare => 'वितीर्यताम्';
+
+  @override
+  String get titleShareChooser => 'अनेन वितीर्यताम्';
+
+  @override
+  String get errorShareFailed => 'वितरणसूची उद्घाटयितुं न शक्यते।';
+
+  @override
   String get emptyAlbumPicker => 'भवतः अद्यापि सङ्कलनानि न सन्ति';
 
   @override

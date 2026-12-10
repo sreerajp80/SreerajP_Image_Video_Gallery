@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/share/share_rules.dart';
 import 'package:in_sreerajp_imgvidgal/core/routing/app_router.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/album_summary.dart';
@@ -12,6 +13,7 @@ import 'package:in_sreerajp_imgvidgal/models/sync/transfer_purpose.dart';
 import 'package:in_sreerajp_imgvidgal/providers/album_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/batch_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/privacy_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/selection_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/sync_providers.dart';
@@ -181,6 +183,14 @@ class BatchActionBar extends ConsumerWidget {
       return;
     }
 
+    // Share is not a batch either: Android's share sheet takes the whole
+    // selection at once, by the items' own MediaStore addresses. Nothing is
+    // written, so there is no confirm step, and the selection is kept.
+    if (action == BatchAction.share) {
+      await _share(context, ref, items);
+      return;
+    }
+
     // The vault must exist and be open before anything goes into it, as the
     // viewer already insists. Without this, photos were "moved" into a vault
     // whose lock — and its "no way to recover a forgotten PIN" warning — the
@@ -257,6 +267,26 @@ class BatchActionBar extends ConsumerWidget {
     }
 
     await BatchResultSheet.show(context, outcome);
+  }
+
+  /// Opens Android's share sheet for every shareable item in [items].
+  Future<void> _share(
+    BuildContext context,
+    WidgetRef ref,
+    List<MediaItem> items,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final shareable = shareableItems(items);
+    final opened =
+        shareable.isNotEmpty &&
+        await ref
+            .read(shareServiceProvider)
+            .shareMediaUris(
+              uris: <String>[for (final item in shareable) item.uri!],
+              mimeType: shareMimeTypeFor(shareable),
+              chooserTitle: l10n.titleShareChooser,
+            );
+    if (!opened && context.mounted) _tell(context, l10n.errorShareFailed);
   }
 
   /// "N moved to trash · Undo". Undo puts back exactly [ids].
@@ -654,6 +684,8 @@ class _ActionButton extends StatelessWidget {
         return Icons.lock_outline;
       case BatchAction.transfer:
         return Icons.send_to_mobile_outlined;
+      case BatchAction.share:
+        return Icons.share_outlined;
       case BatchAction.moveToTrash:
         return Icons.delete_outline;
     }
@@ -681,6 +713,8 @@ class _ActionButton extends StatelessWidget {
         return l10n.labelBatchActionMoveToVault;
       case BatchAction.transfer:
         return l10n.bodyBatchActionTransfer;
+      case BatchAction.share:
+        return l10n.labelShare;
       case BatchAction.moveToTrash:
         // One Delete button; the choice sheet asks trash or permanent.
         return l10n.titleBatchActionDelete;

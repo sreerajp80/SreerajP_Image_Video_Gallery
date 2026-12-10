@@ -64,6 +64,7 @@ class IntentChannelHandler(
             "copyToClipboard" -> copyToClipboard(call, result)
             "getInitialMediaIntent" -> getInitialMediaIntent(result)
             "shareFile" -> shareFile(call, result)
+            "shareMediaUris" -> shareMediaUris(call, result)
             "setAsWallpaper" -> setAsWallpaper(call, result)
             else -> result.notImplemented()
         }
@@ -318,6 +319,85 @@ class IntentChannelHandler(
     }
 
     /**
+     * Shares gallery items through the Android share sheet, by their own
+     * MediaStore addresses. Nothing is copied.
+     *
+     * Only `content://media/...` addresses are accepted. Dart checks this too
+     * (`canShareItem`); this second check means a bug there can never hand
+     * out the app's own private files (vault, cache, database).
+     *
+     * One item goes out as ACTION_SEND, several as ACTION_SEND_MULTIPLE. The
+     * addresses are also put in a ClipData: that is what makes the read grant
+     * cover every item, not only the first, in a multiple share. The grant is
+     * read-only and ends when the receiving app's task is done with it.
+     */
+    private fun shareMediaUris(call: MethodCall, result: MethodChannel.Result) {
+        val raw = call.argument<List<String>>("uris")
+        if (raw.isNullOrEmpty()) {
+            result.error("bad_uri", "Nothing was given to share", null)
+            return
+        }
+        if (raw.size > MAX_SHARE_ITEMS) {
+            result.error("too_many", "Too many items to share at once", null)
+            return
+        }
+
+        val uris = ArrayList<Uri>(raw.size)
+        for (value in raw) {
+            val uri = try {
+                Uri.parse(value)
+            } catch (e: Exception) {
+                null
+            }
+            if (uri == null ||
+                uri.scheme != ContentResolver.SCHEME_CONTENT ||
+                uri.authority != MediaStore.AUTHORITY
+            ) {
+                result.error("bad_uri", "Only MediaStore items can be shared", null)
+                return
+            }
+            uris.add(uri)
+        }
+
+        val mimeType = call.argument<String>("mimeType")
+            ?.takeIf { it.contains('/') } ?: "*/*"
+        val chooserTitle = call.argument<String>("chooserTitle") ?: ""
+
+        val clip = ClipData.newRawUri("", uris.first()).apply {
+            for (index in 1 until uris.size) {
+                addItem(ClipData.Item(uris[index]))
+            }
+        }
+
+        val shareIntent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            }
+        }.apply {
+            type = mimeType
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        try {
+            activity.startActivity(Intent.createChooser(shareIntent, chooserTitle))
+            result.success(true)
+        } catch (e: ActivityNotFoundException) {
+            result.error("no_app", "No app can receive these items", null)
+        } catch (e: SecurityException) {
+            result.error("refused", "Android refused to share these items", null)
+        } catch (e: RuntimeException) {
+            // A list too large for one intent (TransactionTooLargeException is
+            // wrapped in a RuntimeException by startActivity).
+            result.error("share_failed", "The share sheet could not be opened", null)
+        }
+    }
+
+    /**
      * Opens Android's own wallpaper screen for one photo.
      *
      * The app never sets the wallpaper itself, so it needs no SET_WALLPAPER
@@ -444,6 +524,12 @@ class IntentChannelHandler(
          * `ShareService.shareFolderName` in Dart and `res/xml/provider_paths.xml`.
          */
         const val SHARE_FOLDER = "shared_media"
+
+        /**
+         * The most items one share may hold. Kept in step with
+         * `AppConstants.batchMaxSelectionSize` on the Dart side.
+         */
+        const val MAX_SHARE_ITEMS = 500
 
         /** What Flutter receives for a link that IncomingUriRules refused. */
         val REFUSED_INTENT: Map<String, Any?> = mapOf("refused" to true)

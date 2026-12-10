@@ -445,7 +445,7 @@ void main() {
 
     for (final label in <String>[
       'Send to a device',
-      'Add to favourites',
+      'Share',
       'Add to album',
       'Delete',
       'More',
@@ -462,7 +462,12 @@ void main() {
     await tester.tap(find.widgetWithText(InkWell, 'More'));
     await tester.pumpAndSettle();
 
-    for (final label in <String>['Convert', 'Watermark', 'Add tags']) {
+    for (final label in <String>[
+      'Add to favourites',
+      'Convert',
+      'Watermark',
+      'Add tags',
+    ]) {
       expect(
         find.widgetWithText(ListTile, label),
         findsOneWidget,

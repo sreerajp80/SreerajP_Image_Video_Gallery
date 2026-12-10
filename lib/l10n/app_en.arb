@@ -1939,6 +1939,18 @@
   "@errorSetWallpaperFailed": {
     "description": "Shown when neither Android's wallpaper screen nor any app could take the photo"
   },
+  "labelShare": "Share",
+  "@labelShare": {
+    "description": "Viewer top-bar button and multi-select action that open Android's share sheet to send photos or videos to another app"
+  },
+  "titleShareChooser": "Share with",
+  "@titleShareChooser": {
+    "description": "Title of Android's app list shown when sharing photos or videos"
+  },
+  "errorShareFailed": "Could not open the share list.",
+  "@errorShareFailed": {
+    "description": "Shown when Android's share sheet could not be opened for the chosen items"
+  },
   "emptyAlbumPicker": "You have no albums yet",
   "@emptyAlbumPicker": {
     "description": "Shown when there is nothing to tick"

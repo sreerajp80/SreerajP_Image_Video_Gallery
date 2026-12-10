@@ -1429,6 +1429,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errorSetWallpaperFailed => 'Could not open the wallpaper screen.';
 
   @override
+  String get labelShare => 'Share';
+
+  @override
+  String get titleShareChooser => 'Share with';
+
+  @override
+  String get errorShareFailed => 'Could not open the share list.';
+
+  @override
   String get emptyAlbumPicker => 'You have no albums yet';
 
   @override

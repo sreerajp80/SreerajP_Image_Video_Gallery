@@ -34,25 +34,29 @@ void main() {
   });
 
   group('actions that work on anything', () {
-    test('tagging, albums, favourites, vault, transfer and trash all run', () {
-      final mixed = <MediaItem>[_photo, _video, _gif, _raw, _svg];
+    test(
+      'tagging, albums, favourites, vault, transfer, share and trash all run',
+      () {
+        final mixed = <MediaItem>[_photo, _video, _gif, _raw, _svg];
 
-      for (final action in <BatchAction>[
-        BatchAction.addTags,
-        BatchAction.removeTags,
-        BatchAction.addToAlbum,
-        BatchAction.favourite,
-        BatchAction.unfavourite,
-        BatchAction.moveToVault,
-        BatchAction.transfer,
-        BatchAction.moveToTrash,
-      ]) {
-        final result = _rules.evaluate(action, mixed);
-        expect(result.isAllowed, isTrue, reason: action.name);
-        expect(result.applicableCount, 5);
-        expect(result.skippedCount, 0);
-      }
-    });
+        for (final action in <BatchAction>[
+          BatchAction.addTags,
+          BatchAction.removeTags,
+          BatchAction.addToAlbum,
+          BatchAction.favourite,
+          BatchAction.unfavourite,
+          BatchAction.moveToVault,
+          BatchAction.transfer,
+          BatchAction.share,
+          BatchAction.moveToTrash,
+        ]) {
+          final result = _rules.evaluate(action, mixed);
+          expect(result.isAllowed, isTrue, reason: action.name);
+          expect(result.applicableCount, 5);
+          expect(result.skippedCount, 0);
+        }
+      },
+    );
   });
 
   group('actions that need a picture', () {
@@ -211,6 +215,7 @@ void main() {
         BatchAction.favourite,
         BatchAction.unfavourite,
         BatchAction.transfer,
+        BatchAction.share,
       ]) {
         expect(
           _rules.needsConfirmation(action, askFirst: true),
@@ -231,10 +236,10 @@ void main() {
   });
 
   group('bar layout', () {
-    test('quick actions are the common ones, trash included', () {
+    test('quick actions are the common ones, share and trash included', () {
       expect(BatchActionRules.quickActions, <BatchAction>[
         BatchAction.transfer,
-        BatchAction.favourite,
+        BatchAction.share,
         BatchAction.addToAlbum,
         BatchAction.moveToTrash,
       ]);
