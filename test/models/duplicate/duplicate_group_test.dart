@@ -93,7 +93,7 @@ void main() {
       expect(const DuplicateScanState(processed: 5).progress, isNull);
     });
 
-    test('adds up the space every group could free', () {
+    test('adds up the space only exact copies could free', () {
       final state = DuplicateScanState(
         groups: <DuplicateGroup>[
           DuplicateGroup(
@@ -111,7 +111,8 @@ void main() {
         ],
       );
 
-      expect(state.reclaimableBytes, 100);
+      // Only the exact group counts; the look-alike group is a guess.
+      expect(state.reclaimableBytes, 40);
     });
 
     test('copyWith and equality behave', () {

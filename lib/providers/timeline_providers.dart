@@ -3,9 +3,12 @@ import 'package:in_sreerajp_imgvidgal/models/filter_options.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/memories_page.dart';
 import 'package:in_sreerajp_imgvidgal/models/timeline_group.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/pick/pick_rules.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/pick_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/services/timeline/flashback_service.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/timeline/grid_column_rules.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/timeline/timeline_grouping_service.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -60,6 +63,24 @@ final gridColumnCountProvider =
       );
     });
 
+/// How much wider the screen is than its short side (1.0 upright).
+///
+/// Set by `GridViewportReporter` near the top of the home screen whenever
+/// the window changes shape. Kept here, not read from the screen, because
+/// [timelineDataProvider] has to lay out its rows for the drawn column count.
+final gridWidthFactorProvider = StateProvider<double>((ref) => 1.0);
+
+/// Columns actually drawn: the chosen density scaled to the screen shape.
+///
+/// The chosen density (pinch, saved in settings) means "columns upright";
+/// turned sideways the grid shows more, smaller tiles. See [GridColumnRules].
+final effectiveGridColumnCountProvider = Provider<int>((ref) {
+  return GridColumnRules.effective(
+    ref.watch(gridColumnCountProvider),
+    ref.watch(gridWidthFactorProvider),
+  );
+});
+
 /// Groups media into date buckets and list rows.
 final timelineGroupingServiceProvider = Provider<TimelineGroupingService>((
   ref,
@@ -104,7 +125,13 @@ const int kTimelineFirstPageSize = 300;
 /// and for any sort other than newest first, where the first page would not
 /// be the top of the timeline.
 final timelineItemsProvider = StreamProvider<List<MediaItem>>((ref) async* {
-  final filter = ref.watch(timelineFilterProvider);
+  // While picking for another app, only the kind it asked for is shown.
+  // The user's own filter is not changed.
+  final pick = ref.watch(pickRequestProvider);
+  final baseFilter = ref.watch(timelineFilterProvider);
+  final filter = pick == null
+      ? baseFilter
+      : baseFilter.copyWith(mediaTypes: mediaTypesForPick(pick.kind));
   final fullProvider = mediaItemsProvider(filter);
 
   final newestFirst =
@@ -129,7 +156,7 @@ final timelineItemsProvider = StreamProvider<List<MediaItem>>((ref) async* {
 /// Changing the density regroups the already-loaded items; it does not re-query
 /// the database, so a pinch stays cheap.
 final timelineDataProvider = FutureProvider<TimelineData>((ref) async {
-  final columnCount = ref.watch(gridColumnCountProvider);
+  final columnCount = ref.watch(effectiveGridColumnCountProvider);
   final items = await ref.watch(timelineItemsProvider.future);
 
   return ref

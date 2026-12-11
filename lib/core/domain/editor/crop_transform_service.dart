@@ -176,6 +176,38 @@ class CropTransformService {
     );
   }
 
+  /// Turns [rect] a quarter turn along with the photo under it.
+  ///
+  /// The crop box is stored as fractions of the turned photo, so when the
+  /// photo turns the box has to turn with it, or it would cover a different
+  /// part of the picture with a different shape.
+  NormalizedRect rotateRectQuarter(
+    NormalizedRect rect, {
+    required bool clockwise,
+  }) {
+    final safe = clampRect(rect);
+    if (clockwise) {
+      // A point (x, y) moves to (1 - y, x).
+      return clampRect(
+        NormalizedRect(
+          left: 1 - safe.bottom,
+          top: safe.left,
+          right: 1 - safe.top,
+          bottom: safe.right,
+        ),
+      );
+    }
+    // A point (x, y) moves to (y, 1 - x).
+    return clampRect(
+      NormalizedRect(
+        left: safe.top,
+        top: 1 - safe.right,
+        right: safe.bottom,
+        bottom: 1 - safe.left,
+      ),
+    );
+  }
+
   /// Turns a normalised crop into whole pixels for an image of [imageSize].
   ///
   /// The result is always at least one pixel wide and tall and always inside

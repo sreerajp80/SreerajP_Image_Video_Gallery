@@ -488,6 +488,17 @@ void main() {
     },
   );
 
+  test('v10 to v11 adds the inside-date column, unread for old rows', () async {
+    await seedOldDatabase(version: 1, withSearchTable: true);
+
+    final db = await openWithHelper(dbPath);
+
+    final row = (await db.query(DatabaseConstants.tableMedia)).single;
+    expect(row.containsKey(DatabaseConstants.colMediaExifDateTaken), isTrue);
+    // NULL means "not read yet", so the background reader reads it once.
+    expect(row[DatabaseConstants.colMediaExifDateTaken], isNull);
+  });
+
   test('an upgraded database has the same columns as a fresh one', () async {
     await seedOldDatabase(version: 1, withSearchTable: true);
     final upgraded = await columnsOf(await openWithHelper(dbPath));

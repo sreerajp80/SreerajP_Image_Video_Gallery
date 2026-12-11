@@ -38,7 +38,7 @@ class _ImageScanScreenState extends ConsumerState<ImageScanScreen> {
     final item = await ref.read(mediaItemProvider(widget.mediaId).future);
     if (!mounted) return;
 
-    await ref.read(imageScanControllerProvider.notifier).scan(item?.path ?? '');
+    await ref.read(imageScanControllerProvider.notifier).scan(item);
   }
 
   @override

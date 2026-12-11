@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
@@ -59,6 +60,20 @@ class _InteractiveImageViewState extends ConsumerState<InteractiveImageView>
   /// Where the last double tap landed, used as the zoom focal point.
   Offset _doubleTapPosition = Offset.zero;
 
+  /// Whether the photo is zoomed in past its fitted size.
+  bool _isZoomed = false;
+
+  /// Pan start distance given to the zoom widget while the photo is fitted.
+  ///
+  /// The zoom widget sits inside the page swiper and sees every touch event
+  /// first. A quick flick can pass both widgets' start distances in a single
+  /// event, and the one that looks first (the zoom widget) then wins, so the
+  /// page never turns. A fitted photo has nothing to pan, so the zoom widget
+  /// is told to wait practically forever for a one-finger move. A pinch is
+  /// still accepted, because it is judged by the change in finger spread, not
+  /// by distance moved.
+  static const double _fittedTouchSlop = 100000;
+
   @override
   void initState() {
     super.initState();
@@ -88,7 +103,12 @@ class _InteractiveImageViewState extends ConsumerState<InteractiveImageView>
 
   void _reportScale() {
     final service = ref.read(viewerTransformServiceProvider);
-    widget.onScaleChanged(service.scaleOf(_transformationController.value));
+    final scale = service.scaleOf(_transformationController.value);
+    final zoomed = scale > 1.0001;
+    if (zoomed != _isZoomed && mounted) {
+      setState(() => _isZoomed = zoomed);
+    }
+    widget.onScaleChanged(scale);
   }
 
   void _applyZoomAnimation() {
@@ -158,28 +178,41 @@ class _InteractiveImageViewState extends ConsumerState<InteractiveImageView>
       );
     }
 
+    final mediaQuery = MediaQuery.of(context);
+    final baseSettings = mediaQuery.gestureSettings;
+    final gestureSettings = _isZoomed
+        ? baseSettings
+        : const DeviceGestureSettings(touchSlop: _fittedTouchSlop);
+
     return GestureDetector(
       onTap: widget.onTap,
       onDoubleTapDown: _onDoubleTapDown,
       onDoubleTap: _onDoubleTap,
-      child: InteractiveViewer(
-        transformationController: _transformationController,
-        minScale: ViewerTransformService.minScale,
-        maxScale: ViewerTransformService.maxScale,
-        clipBehavior: Clip.none,
-        onInteractionStart: (details) {
-          if (details.pointerCount > 1) {
-            widget.onInteractionStart?.call();
-          }
-        },
-        onInteractionEnd: (details) {
-          widget.onInteractionEnd?.call();
-        },
-        child: Center(
-          child: RotatedBox(
-            quarterTurns: service.quarterTurns(widget.rotationDegrees),
-            child: content,
-          ),
+      child: MediaQuery(
+        data: mediaQuery.copyWith(gestureSettings: gestureSettings),
+        child: _buildZoomable(service, content),
+      ),
+    );
+  }
+
+  Widget _buildZoomable(ViewerTransformService service, Widget content) {
+    return InteractiveViewer(
+      transformationController: _transformationController,
+      minScale: ViewerTransformService.minScale,
+      maxScale: ViewerTransformService.maxScale,
+      clipBehavior: Clip.none,
+      onInteractionStart: (details) {
+        if (details.pointerCount > 1) {
+          widget.onInteractionStart?.call();
+        }
+      },
+      onInteractionEnd: (details) {
+        widget.onInteractionEnd?.call();
+      },
+      child: Center(
+        child: RotatedBox(
+          quarterTurns: service.quarterTurns(widget.rotationDegrees),
+          child: content,
         ),
       ),
     );

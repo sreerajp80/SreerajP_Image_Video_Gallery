@@ -10,7 +10,10 @@ import 'package:in_sreerajp_imgvidgal/core/logging/app_logger.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/settings/app_settings.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_intent_providers.dart';
+import 'package:in_sreerajp_imgvidgal/models/pick/pick_request.dart';
 import 'package:in_sreerajp_imgvidgal/providers/memory_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/pick_providers.dart';
+import 'package:in_sreerajp_imgvidgal/services/intent/pick_service.dart';
 import 'package:in_sreerajp_imgvidgal/providers/provider_retry.dart';
 import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/theme_provider.dart';
@@ -33,6 +36,11 @@ Future<void> main() async {
   // then correcting itself.
   final AppSettings settings = await _loadSettings();
 
+  // Started by another app to choose a photo or video? Read it now, so the
+  // first screen is already the pick timeline.
+  final PickRequest? pickRequest = await const PickService()
+      .getInitialPickRequest();
+
   runApp(
     ProviderScope(
       // Riverpod 3 retries a failing provider by default. This app was built
@@ -47,6 +55,7 @@ Future<void> main() async {
             initial: settings,
           ),
         ),
+        pickRequestProvider.overrideWithValue(pickRequest),
       ],
       child: const GalleryApp(),
     ),
@@ -114,6 +123,9 @@ class _GalleryAppState extends ConsumerState<GalleryApp> {
     _memory = MemoryPressureObserver(onPressure: ref.read(memoryReliefProvider))
       ..attach();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // While another app waits for a pick, "Open with" links are not
+      // handled: the viewer must not take over the pick screen.
+      if (ref.read(isPickingProvider)) return;
       ref
           .read(mediaIntentControllerProvider)
           .start(onProblem: _showIntentProblem);

@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/duplicates/screenshot_rules.dart';
 import 'package:in_sreerajp_imgvidgal/models/duplicate/duplicate_group.dart';
 import 'package:in_sreerajp_imgvidgal/models/duplicate/media_hashes.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
@@ -90,9 +92,10 @@ class DuplicateGroupService {
   ///
   /// Comparing every picture with every other would be quadratic, so each
   /// hash is first bucketed by its bit slices and only pictures sharing a
-  /// slice are compared properly. Matches are then merged with a union-find,
-  /// which is what turns a burst of five near-identical shots into one group
-  /// of five rather than ten separate pairs.
+  /// slice are compared properly. Matches are then gathered by
+  /// [cliqueGroups], which turns a burst of five near-identical shots into
+  /// one group of five, but never chains different pictures together.
+  /// Screenshots are skipped (see `ScreenshotRules`).
   List<DuplicateGroup> _buildSimilarGroups(
     List<MediaItem> items,
     Map<String, MediaHashes> hashes,
@@ -102,6 +105,9 @@ class DuplicateGroupService {
     final candidates = <String, MediaHashes>{};
     for (final item in items) {
       if (claimed.contains(item.id)) continue;
+      // The fingerprint cannot read text, so screenshots of one app screen
+      // all look alike. Only exact copies of a screenshot are offered.
+      if (ScreenshotRules.isScreenshot(item)) continue;
       final hash = hashes[item.id];
       if (hash == null || !hash.hasPerceptual) continue;
       candidates[item.id] = hash;
@@ -121,7 +127,8 @@ class DuplicateGroupService {
       }
     }
 
-    final union = _UnionFind();
+    // Every pair that looks the same, as a list of neighbours per picture.
+    final neighbours = <String, Set<String>>{};
     final compared = <String>{};
     for (final bucket in buckets.values) {
       if (bucket.length < 2) continue;
@@ -133,31 +140,61 @@ class DuplicateGroupService {
           final key = a.compareTo(b) <= 0 ? '$a|$b' : '$b|$a';
           if (!compared.add(key)) continue;
           if (areSimilar(candidates[a]!, candidates[b]!)) {
-            union.union(a, b);
+            neighbours.putIfAbsent(a, () => <String>{}).add(b);
+            neighbours.putIfAbsent(b, () => <String>{}).add(a);
           }
         }
       }
     }
 
-    final clusters = <String, List<String>>{};
-    for (final id in candidates.keys) {
-      final root = union.find(id);
-      clusters.putIfAbsent(root, () => <String>[]).add(id);
-    }
-
     final groups = <DuplicateGroup>[];
-    for (final entry in clusters.entries) {
-      if (entry.value.length < 2) continue;
+    for (final members in cliqueGroups(neighbours)) {
       groups.add(
         _makeGroup(
-          id: 'similar_${entry.key}',
+          id: 'similar_${members.first}',
           kind: DuplicateGroupKind.similar,
-          memberIds: entry.value,
+          memberIds: members,
           byId: byId,
         ),
       );
     }
     return groups;
+  }
+
+  /// Splits look-alike pairs into groups where *every* member looks like
+  /// *every* other member.
+  ///
+  /// Joining pairs in a chain (A like B, B like C, so A, B and C together)
+  /// lets small steps add up: a dozen screenshots that each differ a little
+  /// from the next ended up in one group, although the first and the last
+  /// were plainly different pictures. Here a picture joins a group only when
+  /// it matches all of its members. Ids are handled in sorted order, so the
+  /// same input always gives the same groups. Each group lists its members
+  /// in sorted order, and groups of one are dropped.
+  @visibleForTesting
+  static List<List<String>> cliqueGroups(Map<String, Set<String>> neighbours) {
+    final ids = neighbours.keys.toList()..sort();
+    final assigned = <String>{};
+    final result = <List<String>>[];
+
+    for (final seed in ids) {
+      if (assigned.contains(seed)) continue;
+      final members = <String>[seed];
+      final options =
+          (neighbours[seed] ?? const <String>{})
+              .where((id) => !assigned.contains(id))
+              .toList()
+            ..sort();
+      for (final candidate in options) {
+        final links = neighbours[candidate] ?? const <String>{};
+        if (members.every(links.contains)) members.add(candidate);
+      }
+      if (members.length < 2) continue;
+      members.sort();
+      assigned.addAll(members);
+      result.add(members);
+    }
+    return result;
   }
 
   /// True when two pictures should be called the same.
@@ -198,38 +235,5 @@ class DuplicateGroupService {
       items: ordered,
       suggestedKeeperId: ordered.first.id,
     );
-  }
-}
-
-/// The smallest union-find that does the job.
-///
-/// Merging pairs into clusters is exactly what this structure is for: it is
-/// what stops five photos of the same moment becoming ten overlapping pairs.
-class _UnionFind {
-  final Map<String, String> _parent = <String, String>{};
-
-  String find(String id) {
-    var current = id;
-    while (_parent[current] != null && _parent[current] != current) {
-      // Path halving, so repeated lookups stay flat.
-      final grandparent = _parent[_parent[current]!] ?? _parent[current]!;
-      _parent[current] = grandparent;
-      current = grandparent;
-    }
-    _parent.putIfAbsent(current, () => current);
-    return current;
-  }
-
-  void union(String a, String b) {
-    final rootA = find(a);
-    final rootB = find(b);
-    if (rootA == rootB) return;
-    // Smaller id wins, purely so the resulting group ids are stable between
-    // runs and a route to a group keeps working.
-    if (rootA.compareTo(rootB) <= 0) {
-      _parent[rootB] = rootA;
-    } else {
-      _parent[rootA] = rootB;
-    }
   }
 }

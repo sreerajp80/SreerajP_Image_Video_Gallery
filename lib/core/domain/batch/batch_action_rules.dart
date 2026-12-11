@@ -172,12 +172,24 @@ class BatchActionRules {
 
   /// Whether the action should ask for a second confirmation.
   ///
-  /// True for anything that writes a file, moves an original, or takes media
-  /// out of the gallery, while [askFirst] (the "Ask before deleting" setting)
-  /// is on. Every action here can be undone: new files sit beside the
-  /// originals, the vault keeps the original, and the trash can be restored.
-  /// So the user may turn this question off. A permanent delete never comes
-  /// through here; it always asks (hard rule 4).
+  /// True for anything that writes a file or moves an original, while
+  /// [askFirst] (the "Ask before deleting" setting) is on. Every action here
+  /// can be undone: new files sit beside the originals and the vault keeps
+  /// the original. So the user may turn this question off.
+  ///
+  /// Move to trash is not in this list: its question is the delete choice
+  /// sheet itself (see [asksHowToDelete]). Asking "Move to trash?" again
+  /// after the user just picked "Move to trash" was one question too many.
+  /// A permanent delete never comes through here; it always asks (hard
+  /// rule 4).
   bool needsConfirmation(BatchAction action, {required bool askFirst}) =>
-      askFirst && (action.touchesFiles || action == BatchAction.moveToTrash);
+      askFirst && action.touchesFiles;
+
+  /// Whether Delete first shows the choice sheet (trash or for good).
+  ///
+  /// The sheet is the one question before a trash move. With "Ask before
+  /// deleting" off, Delete moves to the trash at once; the Undo message and
+  /// the trash screen can still bring items back, and "Delete permanently"
+  /// stays in the trash screen.
+  bool asksHowToDelete({required bool askFirst}) => askFirst;
 }

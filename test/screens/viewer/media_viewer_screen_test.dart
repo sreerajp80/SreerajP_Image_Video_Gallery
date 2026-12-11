@@ -75,10 +75,12 @@ void main() {
     return createMultiViewerWidget(items: [item]);
   }
 
-  /// Opens one photo, taps Delete, and picks "Move to trash" in the sheet.
+  /// Opens [items] (one photo by default) and taps Delete. While "Ask
+  /// before deleting" is on, also picks "Move to trash" in the choice sheet.
   Future<void> pickMoveToTrash(
     WidgetTester tester, {
     required bool askFirst,
+    List<MediaItem>? items,
   }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 1.0;
@@ -86,47 +88,103 @@ void main() {
     _trashedIds.clear();
 
     await tester.pumpWidget(
-      createMultiViewerWidget(items: [testImage], askFirst: askFirst),
+      createMultiViewerWidget(items: items ?? [testImage], askFirst: askFirst),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.delete_outline));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('delete_choice_trash')));
-    await tester.pumpAndSettle();
+    if (askFirst) {
+      await tester.tap(
+        find.byKey(const ValueKey<String>('delete_choice_trash')),
+      );
+      await tester.pumpAndSettle();
+    }
   }
 
-  testWidgets('"Ask before deleting" on: Move to trash asks once more', (
-    tester,
-  ) async {
-    await pickMoveToTrash(tester, askFirst: true);
+  testWidgets(
+    '"Ask before deleting" on: the choice sheet is the only question',
+    (tester) async {
+      await pickMoveToTrash(tester, askFirst: true);
 
-    expect(find.text('Move to trash?'), findsOneWidget);
-    expect(_trashedIds, isEmpty);
+      expect(find.text('Move to trash?'), findsNothing);
+      expect(_trashedIds, <String>[testImage.id]);
+    },
+  );
 
-    // Cancel: the photo stays.
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.text('Move to trash?'), findsNothing);
-    expect(_trashedIds, isEmpty);
-  });
-
-  testWidgets('"Ask before deleting" on: confirming moves it to the trash', (
-    tester,
-  ) async {
-    await pickMoveToTrash(tester, askFirst: true);
-
-    await tester.tap(find.widgetWithText(FilledButton, 'Move to trash'));
-    await tester.pumpAndSettle();
-    expect(_trashedIds, <String>[testImage.id]);
-  });
-
-  testWidgets('"Ask before deleting" off: Move to trash does not ask again', (
+  testWidgets('"Ask before deleting" off: Delete moves to the trash at once', (
     tester,
   ) async {
     await pickMoveToTrash(tester, askFirst: false);
 
-    expect(find.text('Move to trash?'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('delete_choice_trash')),
+      findsNothing,
+    );
     expect(_trashedIds, <String>[testImage.id]);
+  });
+
+  testWidgets('after a trash move the viewer shows the next photo', (
+    tester,
+  ) async {
+    final second = MediaItem(
+      id: 'test_img_2',
+      path: '/storage/emulated/0/DCIM/second.jpg',
+      displayName: 'Second_Photo.jpg',
+      mediaType: MediaType.image,
+      mimeType: 'image/jpeg',
+      size: 1000,
+      dateAdded: DateTime(2026, 9, 5),
+      dateModified: DateTime(2026, 9, 5),
+    );
+
+    await pickMoveToTrash(tester, askFirst: false, items: [testImage, second]);
+
+    expect(_trashedIds, <String>[testImage.id]);
+    expect(find.byType(MediaViewerScreen), findsOneWidget);
+    expect(find.text('Second_Photo.jpg'), findsOneWidget);
+  });
+
+  testWidgets('a quick flick turns to the next photo', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final second = MediaItem(
+      id: 'test_img_2',
+      path: '/storage/emulated/0/DCIM/second.jpg',
+      displayName: 'Second_Photo.jpg',
+      mediaType: MediaType.image,
+      mimeType: 'image/jpeg',
+      size: 1000,
+      dateAdded: DateTime(2026, 9, 5),
+      dateModified: DateTime(2026, 9, 5),
+    );
+
+    await tester.pumpWidget(
+      createMultiViewerWidget(items: [testImage, second]),
+    );
+    await tester.pumpAndSettle();
+
+    // A fast flick: the finger travels far between two touch events, past
+    // both widgets' start distances at once. The zoom widget sees each
+    // event first, so it used to win and the page never turned.
+    final center = tester.getCenter(find.byType(PageView));
+    final gesture = await tester.startGesture(center);
+    await gesture.moveBy(
+      const Offset(-120, 0),
+      timeStamp: const Duration(milliseconds: 8),
+    );
+    await gesture.moveBy(
+      const Offset(-120, 0),
+      timeStamp: const Duration(milliseconds: 16),
+    );
+    await gesture.moveBy(
+      const Offset(-120, 0),
+      timeStamp: const Duration(milliseconds: 24),
+    );
+    await gesture.up(timeStamp: const Duration(milliseconds: 32));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Second_Photo.jpg'), findsOneWidget);
   });
 
   testWidgets('a snackbar left over from the last screen is cleared', (

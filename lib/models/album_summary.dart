@@ -2,6 +2,22 @@ import 'package:flutter/foundation.dart';
 import 'package:in_sreerajp_imgvidgal/models/album.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 
+/// Whether a device folder is the top of a storage volume.
+///
+/// Files sitting at the very top of the phone's storage have the folder
+/// `/storage/emulated/0`, whose last part is just "0". The screen shows a
+/// translated name such as "Internal storage" for these instead.
+enum StorageRootKind {
+  /// An ordinary folder.
+  none,
+
+  /// The top of the phone's own storage.
+  internal,
+
+  /// The top of a memory card.
+  sdCard,
+}
+
 /// One row of the albums grid, whatever kind of album it came from.
 ///
 /// The grid draws virtual albums, device folders, and smart albums side by
@@ -43,6 +59,9 @@ class AlbumSummary {
   /// so it simply adds nothing.
   final int totalBytes;
 
+  /// For a device folder: whether it is the top of a storage volume.
+  final StorageRootKind storageRootKind;
+
   const AlbumSummary({
     required this.id,
     required this.name,
@@ -51,6 +70,7 @@ class AlbumSummary {
     this.itemCount = 0,
     this.coverItem,
     this.totalBytes = 0,
+    this.storageRootKind = StorageRootKind.none,
   });
 
   /// Whether the album has nothing in it.
@@ -67,6 +87,7 @@ class AlbumSummary {
     int? itemCount,
     MediaItem? coverItem,
     int? totalBytes,
+    StorageRootKind? storageRootKind,
     bool clearCover = false,
   }) {
     return AlbumSummary(
@@ -77,6 +98,7 @@ class AlbumSummary {
       itemCount: itemCount ?? this.itemCount,
       coverItem: clearCover ? null : (coverItem ?? this.coverItem),
       totalBytes: totalBytes ?? this.totalBytes,
+      storageRootKind: storageRootKind ?? this.storageRootKind,
     );
   }
 
@@ -91,7 +113,8 @@ class AlbumSummary {
           folderPath == other.folderPath &&
           itemCount == other.itemCount &&
           coverItem == other.coverItem &&
-          totalBytes == other.totalBytes;
+          totalBytes == other.totalBytes &&
+          storageRootKind == other.storageRootKind;
 
   @override
   int get hashCode => Object.hash(
@@ -102,5 +125,6 @@ class AlbumSummary {
     itemCount,
     coverItem,
     totalBytes,
+    storageRootKind,
   );
 }

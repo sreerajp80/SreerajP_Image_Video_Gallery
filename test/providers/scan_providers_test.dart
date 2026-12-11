@@ -1,9 +1,29 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_sreerajp_imgvidgal/models/scan/wifi_credentials.dart';
+import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/scan_providers.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/tool_image_stager.dart';
+import 'package:in_sreerajp_imgvidgal/services/scan/image_scan_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/scan/intent_channel.dart';
+
+import '../helpers/fake_tool_staging.dart';
+
+/// Finds one QR code and records which file it was given.
+class _FakeDecoder implements BarcodeImageDecoder {
+  final List<String> paths = <String>[];
+  final List<bool> fileExisted = <bool>[];
+
+  @override
+  Future<List<RawBarcode>> decodeFile(String path) async {
+    paths.add(path);
+    fileExisted.add(File(path).existsSync());
+    return const <RawBarcode>[RawBarcode('hello', format: 'QR_CODE')];
+  }
+}
 
 /// Records every call instead of reaching Android.
 class _FakeIntentChannel implements IntentChannel {
@@ -83,5 +103,70 @@ void main() {
     expect(container.read(imageScanControllerProvider).value, isNull);
     notifier.reset();
     expect(container.read(imageScanControllerProvider).value, isNull);
+  });
+
+  group('scanning a gallery picture', () {
+    late Directory directory;
+    late FakeStagingChannel staging;
+    late _FakeDecoder decoder;
+    late ProviderContainer scanContainer;
+
+    setUp(() async {
+      directory = await Directory.systemTemp.createTemp('scan_providers_test');
+      staging = FakeStagingChannel(directory);
+      decoder = _FakeDecoder();
+      scanContainer = ProviderContainer(
+        overrides: <Override>[
+          toolImageStagerProvider.overrideWithValue(
+            ToolImageStager(channel: staging),
+          ),
+          imageScanServiceProvider.overrideWithValue(
+            ImageScanService(decoder: decoder),
+          ),
+        ],
+      );
+      scanContainer.listen(imageScanControllerProvider, (_, _) {});
+    });
+
+    tearDown(() async {
+      scanContainer.dispose();
+      if (await directory.exists()) await directory.delete(recursive: true);
+    });
+
+    test('the reader gets a working copy, which is then deleted', () async {
+      await scanContainer
+          .read(imageScanControllerProvider.notifier)
+          .scan(stagingTestPhoto());
+
+      final outcome = scanContainer.read(imageScanControllerProvider).value!;
+      expect(outcome.hasCodes, isTrue);
+      // The picture's own path is never handed to the reader.
+      expect(decoder.paths, staging.madePaths);
+      expect(decoder.fileExisted, <bool>[true]);
+      expect(await File(staging.madePaths.single).exists(), isFalse);
+    });
+
+    test('a picture that cannot be copied is a failed scan', () async {
+      staging.fail = true;
+
+      await scanContainer
+          .read(imageScanControllerProvider.notifier)
+          .scan(stagingTestPhoto());
+
+      final state = scanContainer.read(imageScanControllerProvider);
+      expect(state.hasError, isFalse);
+      expect(state.value!.decoderFailed, isTrue);
+      expect(decoder.paths, isEmpty);
+    });
+
+    test('a missing item is a failed scan', () async {
+      await scanContainer.read(imageScanControllerProvider.notifier).scan(null);
+
+      expect(
+        scanContainer.read(imageScanControllerProvider).value!.decoderFailed,
+        isTrue,
+      );
+      expect(staging.stagedUris, isEmpty);
+    });
   });
 }

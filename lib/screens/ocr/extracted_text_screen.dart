@@ -38,7 +38,7 @@ class _ExtractedTextScreenState extends ConsumerState<ExtractedTextScreen> {
     final item = await ref.read(mediaItemProvider(widget.mediaId).future);
     if (!mounted) return;
 
-    await ref.read(ocrControllerProvider.notifier).read(item?.path ?? '');
+    await ref.read(ocrControllerProvider.notifier).read(item);
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
+import 'package:in_sreerajp_imgvidgal/models/album_summary.dart';
 import 'package:in_sreerajp_imgvidgal/providers/album_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/selection_providers.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/albums/folder_path_rules.dart';
@@ -111,7 +112,7 @@ class FolderAlbumScreen extends ConsumerWidget {
       appBar: selecting
           ? SelectionAppBar(visibleIds: visibleIds)
           : AppBar(
-              title: Text(FolderPathRules.displayName(directory)),
+              title: Text(_folderTitle(l10n, directory)),
               actions: <Widget>[
                 IconButton(
                   onPressed: () => SmartFilterSheet.show(
@@ -143,4 +144,14 @@ class FolderAlbumScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The folder screen's title: the folder name, or "Internal storage" /
+/// "SD card" for the top of a storage volume (whose name would be "0").
+String _folderTitle(AppLocalizations l10n, String directory) {
+  return switch (FolderPathRules.storageRootKind(directory)) {
+    StorageRootKind.internal => l10n.labelFolderInternalStorage,
+    StorageRootKind.sdCard => l10n.labelFolderSdCard,
+    StorageRootKind.none => FolderPathRules.displayName(directory),
+  };
 }

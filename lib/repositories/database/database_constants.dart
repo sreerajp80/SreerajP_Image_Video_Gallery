@@ -6,7 +6,7 @@ class DatabaseConstants {
   static const String databaseName = 'gallery_database.db';
 
   /// Current SQLite database schema version.
-  static const int schemaVersion = 10;
+  static const int schemaVersion = 11;
 
   // Table Names
   static const String tableMedia = 'media_items';
@@ -34,6 +34,15 @@ class DatabaseConstants {
   static const String colMediaDateAdded = 'date_added';
   static const String colMediaDateModified = 'date_modified';
   static const String colMediaDateTaken = 'date_taken';
+
+  /// The date stored inside the photo (EXIF "DateTimeOriginal"), in ms.
+  ///
+  /// NULL: not read yet. 0: read, and the photo has no such date. A copy
+  /// tool can leave Android's own `date_taken` empty or set it to the copy
+  /// time, while the photo itself still knows when it was taken. Filled in
+  /// the background after a scan; a scan never writes it, and it is cleared
+  /// (so read again) when the file changes.
+  static const String colMediaExifDateTaken = 'exif_date_taken';
   static const String colMediaDurationMs = 'duration_ms';
   static const String colMediaWidth = 'width';
   static const String colMediaHeight = 'height';
@@ -132,6 +141,15 @@ class DatabaseConstants {
   static const String colSyncMarkSentAt = 'sent_at';
   static const String colFtsExifSearchText = 'exif_search_text';
   static const String colFtsAddress = 'address';
+
+  /// The date a photo is sorted, grouped and filtered by, as SQL: the date
+  /// inside the photo, then Android's date taken, then the file date. The
+  /// same order as `MediaItem.effectiveDate`.
+  static String effectiveDateSql([String alias = '']) {
+    final p = alias.isEmpty ? '' : '$alias.';
+    return 'COALESCE(NULLIF($p$colMediaExifDateTaken, 0), '
+        '$p$colMediaDateTaken, $p$colMediaDateModified)';
+  }
 
   /// The SQL condition for a media row the user can see in a list: not in
   /// the vault, not in the trash, and not hidden by limited media access.

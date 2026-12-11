@@ -261,6 +261,7 @@ class DatabaseHelper {
         ${DatabaseConstants.colMediaDateAdded} INTEGER NOT NULL,
         ${DatabaseConstants.colMediaDateModified} INTEGER NOT NULL,
         ${DatabaseConstants.colMediaDateTaken} INTEGER,
+        ${DatabaseConstants.colMediaExifDateTaken} INTEGER,
         ${DatabaseConstants.colMediaDurationMs} INTEGER,
         ${DatabaseConstants.colMediaWidth} INTEGER,
         ${DatabaseConstants.colMediaHeight} INTEGER,
@@ -751,6 +752,16 @@ class DatabaseHelper {
             await db.execute(sql);
           }
         }
+      }
+
+      // v11: the date inside each photo (EXIF), read in the background after
+      // a scan, so a copied photo is not filed under the day it was copied.
+      // NULL means "not read yet", so every existing photo is read once.
+      if (oldVersion < 11) {
+        await db.execute(
+          'ALTER TABLE ${DatabaseConstants.tableMedia} '
+          'ADD COLUMN ${DatabaseConstants.colMediaExifDateTaken} INTEGER;',
+        );
       }
     } catch (e, st) {
       throw DatabaseMigrationException(

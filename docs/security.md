@@ -38,7 +38,7 @@ release may ship while a line is `open` (store readiness §1).
 | Tokens | Sign-in tokens and credentials only in platform secure storage | `n/a` — no accounts or sign-in. The vault PIN hash and keys are in `flutter_secure_storage` / Android Keystore (§4, §6) |
 | Sign-in | OAuth/OIDC with PKCE, server enforces access | `n/a` — no accounts and no server |
 | Outside input | Intents, imports, payloads, QR codes, platform channels validated (§3.1); parameterized SQL; no path traversal | `verified` — see §3.1. SQL uses `?` arguments; transfer file names go through `safeFileName` (§19.5) |
-| Deep links | No sensitive action without user confirmation | `verified` — the only incoming links are "open with" `VIEW` intents. They only open the viewer; nothing is deleted, shared or changed without the user acting. No custom URL scheme |
+| Deep links | No sensitive action without user confirmation | `verified` — the only incoming links are "open with" `VIEW` intents. They only open the viewer; nothing is deleted, shared or changed without the user acting. No custom URL scheme. Flutter's own deep linking is off (`flutter_deeplinking_enabled` = false): with it on, Flutter copied the path of any incoming address into the router, so a crafted link could open any screen |
 | WebView | Not used, or locked down | `n/a` — the app has no WebView |
 | Platform hardening | Components not exported unless needed; `PendingIntent` immutable; narrow `FileProvider`; private app folders | `verified` — only `MainActivity` is exported (§10); no `PendingIntent` in app code; `FileProvider` is limited to `cache/shared_media/` (2026-11-02); app data lives in app-private folders |
 | Randomness / crypto | `Random.secure()` for security values; standard crypto libraries only | `verified` — no plain `Random()` in `lib/`; AES-GCM and PBKDF2 from maintained libraries and Android Keystore (§6) |
@@ -101,6 +101,7 @@ standard §15.1, "Input from outside the app").
 | Entry Point | Example | Validation | Sensitive Action Possible? |
 |-------------|---------|------------|----------------------------|
 | Android intent ("open with") | `ACTION_VIEW` for `image/*` or `video/*` from a file manager | `IncomingUriRules` (Kotlin) allows `content://` except this app's own provider, and `file://` only outside the app's data folders, checked on the canonical path. Checked again before `readBytes` and `loadThumbnail` (§10) | No — it only opens the viewer |
+| Android intent (pick for another app) | `ACTION_GET_CONTENT` / `ACTION_PICK` for `image/*` or `video/*` from WhatsApp, a browser upload button and so on | Only the requested kind is shown, as the timeline in pick mode. What goes back is a read grant for the items the user tapped, and only a single photo or video MediaStore row address is accepted, checked in Dart (`canPickItem`) and again in Kotlin (`IntentChannelHandler.finishPick`) (§10) | No — it only returns what the user tapped; no write or persistable grant |
 | Local transfer (peer phone) | Files and a manifest from a paired phone on the same Wi-Fi | `LocalAddressRules` refuses non-private addresses; pairing secret and authenticated handshake; byte length and SHA-256 checked; file names cleaned by `safeFileName`; staged in app-private storage (§19) | No — files are only added, after the user pairs by hand |
 | File import (backup restore) | `.gallerybak` picked by the user | Picked through the system document picker; header authenticated; AES-256-GCM tag checked; restore only adds and updates (§14.5) | No — nothing is deleted |
 | File import (PDF) | A PDF picked for image extraction | Treated as untrusted; size and structure limits in the parser (§20.5) | No |
@@ -162,6 +163,15 @@ standard §15.1, "Input from outside the app").
   `publishFileTo` route on Android 10+ (fallback folder `Pictures/Drishya Copies`). A PDF export
   goes to the Downloads collection, `Download/Drishya`; Kotlin accepts `application/pdf` only there
   (`MediaStoreWriter.isAllowedDownloadPath`) and still refuses every other non-image type.
+- **Working copies for the code scanner and OCR:** both tools need a file. They get a PNG copy in
+  the app's private cache (`cache/tool_input/`), made by `ImageToolsChannelHandler.stageImageAsPng`
+  from the picture's `content://` link (checked by `IncomingUriRules`). The copy's name and folder
+  are picked in Kotlin; Dart never sends a write path. `ToolImageStager` deletes the copy as soon as
+  the tool finishes, and deletes only PNGs inside that folder. Copies older than 10 minutes (left by
+  an app kill) are deleted the next time a copy is made. Nothing about the photo is logged. The copy
+  also guards hard rule 5: Tesseract crashes the whole app, on a native thread no Dart `catch`
+  reaches, when it gets a file it cannot read (Android 10 path refusal, damaged file, HEIC). A
+  picture Android cannot decode stops at the copy step and never reaches Tesseract or ZXing.
 - **Video tools:** clip info, frames (frame tool and GIF export) and trim read the clip through its
   `content://` uri (`contentResolver.openFileDescriptor`, read-only); Kotlin refuses any other uri
   scheme. On Android 10+ a trimmed clip is written as a new MediaStore video (pending row, bytes,
@@ -463,6 +473,9 @@ every release ([release_process.md](release_process.md) §6).
   `readBytes` and `loadThumbnail`. It allows `content://` except this app's own file provider, and
   `file://` only outside the app's data folders, using the canonical path. Everything else is
   refused. `file://` stays allowed because `publishFile` returns it on Android 9 and below.
+  Flutter's deep linking is off in the manifest, so the link never reaches go_router as a page
+  address. Kotlin may add the item's MediaStore id (`mediaStoreId`); Dart accepts it only as a
+  plain positive number and uses it only as a key in the app's own database, never to open a file.
 - **Set as wallpaper:** the viewer hands one photo to Android's own wallpaper screen
   (`WallpaperManager.getCropAndSetWallpaperIntent`), or to the "Set as" list
   (`ACTION_ATTACH_DATA`) when the phone does not support that screen. What leaves the app is a read
@@ -479,6 +492,18 @@ every release ([release_process.md](release_process.md) §6).
   as it is, EXIF and GPS included; the privacy sheet's cleaned-copy share (through the
   `cache/shared_media/` file provider) stays the way to share without them. Only the error code
   is logged, never an address.
+- **Pick for other apps:** the manifest declares `ACTION_GET_CONTENT` and `ACTION_PICK` for
+  `image/*` and `video/*`, so Drishya is offered when another app asks the user to choose a photo
+  or video. The app then opens the timeline in pick mode (only the requested kind, no tab bar, no
+  batch actions, no "Open with" handling). A tap hands back the item's own MediaStore address
+  (`content://media/<volume>/<images|video>/media/<id>`) with `FLAG_GRANT_READ_URI_PERMISSION`, as
+  `data` and `ClipData`, then the app closes. Nothing is copied. Kotlin accepts only that address
+  shape (no `file` rows, no folders, no file-provider files), at most one item unless the caller set
+  `EXTRA_ALLOW_MULTIPLE`, and only when the activity really was started to pick. Dart checks the same
+  shape first and never returns trash or vault items. The grant is read-only and not persistable.
+  Only the error code is logged, never an address. Apps that hard-code their own gallery, or use
+  Android's system photo picker (used by many apps on newer Android versions, and by `image_picker`
+  from Android 16), never list other apps; that is Android's choice, not something this app can change.
 - **Randomness:** GPS blurring uses `Random.secure()` by default, because the offset is what hides
   a home address.
 - **Root detection:** none. Rooted devices are out of scope (§3).
@@ -1043,4 +1068,5 @@ under fresh names; nothing is ever overwritten (hard rule 4).
 
 The vault is out of scope for the scanner and for OCR. Vault media decrypts to memory only, and
 both readers need a file path; writing a plaintext copy out to disk so a decoder could open it
-would undo what §6 is for. The viewer offers neither tool on a vault item.
+would undo what §6 is for. The viewer offers neither tool on a vault item, and `ToolImageStager`
+refuses to copy a vaulted item even if asked.

@@ -202,10 +202,13 @@ class BatchActionBar extends ConsumerWidget {
       if (!ref.read(vaultLockControllerProvider).isUnlocked) return;
     }
 
-    // Delete asks first how: to the trash, or for good. A permanent delete
-    // always asks again. A trash move asks again only while "Ask before
-    // deleting" is on, like every other action that can be undone.
-    if (action == BatchAction.moveToTrash) {
+    // Delete asks how: to the trash, or for good. That sheet is the only
+    // question before a trash move, and it is shown only while "Ask before
+    // deleting" is on. A permanent delete always asks again.
+    final askFirst = ref.read(confirmDestructiveProvider);
+    final rules = ref.read(batchActionRulesProvider);
+    if (action == BatchAction.moveToTrash &&
+        rules.asksHowToDelete(askFirst: askFirst)) {
       final choice = await showDeleteChoiceSheet(
         context,
         count: availability.applicableCount,
@@ -222,10 +225,7 @@ class BatchActionBar extends ConsumerWidget {
     if (options == null) return;
     if (!context.mounted) return;
 
-    final askFirst = ref.read(confirmDestructiveProvider);
-    if (ref
-        .read(batchActionRulesProvider)
-        .needsConfirmation(action, askFirst: askFirst)) {
+    if (rules.needsConfirmation(action, askFirst: askFirst)) {
       final confirmed = await _confirm(
         context,
         l10n,

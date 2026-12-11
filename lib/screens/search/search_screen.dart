@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/timeline/grid_column_rules.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:in_sreerajp_imgvidgal/core/routing/app_router.dart';
@@ -14,6 +15,15 @@ import 'package:in_sreerajp_imgvidgal/widgets/albums/smart_filter_sheet.dart';
 
 /// Number of result columns.
 const int kSearchGridColumns = 3;
+
+/// [base] columns when upright, more on a wide screen (see GridColumnRules).
+int _columnsFor(BuildContext context, int base) {
+  final size = MediaQuery.sizeOf(context);
+  return GridColumnRules.effective(
+    base,
+    GridColumnRules.widthFactor(size.width, size.height),
+  );
+}
 
 /// Gap between result tiles.
 const double kSearchGridSpacing = 2;
@@ -213,8 +223,8 @@ class _ResultGrid extends StatelessWidget {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.all(kSearchGridSpacing),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: kSearchGridColumns,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: _columnsFor(context, kSearchGridColumns),
               mainAxisSpacing: kSearchGridSpacing,
               crossAxisSpacing: kSearchGridSpacing,
             ),

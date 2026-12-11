@@ -218,16 +218,25 @@ class AlbumRepository {
         item.id: item,
     };
 
+    // Two folders called "Camera" get their parent added, so they can be
+    // told apart.
+    final labels = FolderPathRules.folderLabels(
+      rows.map((row) => row.directory),
+    );
+
     return <AlbumSummary>[
       for (final row in rows)
         AlbumSummary(
           id: row.directory,
-          name: FolderPathRules.displayName(row.directory),
+          name:
+              labels[row.directory] ??
+              FolderPathRules.displayName(row.directory),
           albumType: AlbumType.physicalFolder,
           folderPath: row.directory,
           itemCount: row.itemCount,
           coverItem: covers[row.coverMediaId],
           totalBytes: row.totalBytes,
+          storageRootKind: FolderPathRules.storageRootKind(row.directory),
         ),
     ];
   }

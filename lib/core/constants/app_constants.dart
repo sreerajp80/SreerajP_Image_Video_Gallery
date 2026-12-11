@@ -379,22 +379,30 @@ class AppConstants {
 
   /// Largest pHash Hamming distance still counted as the same picture.
   ///
-  /// Out of 64 bits. Ten is the usual "visually the same" line; higher finds
-  /// more bursts but starts pairing unrelated photos.
-  static const int duplicatePHashThreshold = 10;
+  /// Out of 64 bits. Ten is the textbook "visually the same" line, but it
+  /// paired different pictures that share a layout, so a stricter line is
+  /// used: fewer heavy edits are found, and fewer different photos are
+  /// offered for deletion, which is the right way round.
+  static const int duplicatePHashThreshold = 6;
 
   /// Largest dHash Hamming distance allowed alongside the pHash match.
   ///
   /// The looser second opinion. Both hashes must agree before two photos are
   /// called similar, which removes most of the false pairs either hash makes
   /// on its own.
-  static const int duplicateDHashThreshold = 16;
+  static const int duplicateDHashThreshold = 10;
 
   /// Number of bit bands the pHash is split into for bucketing.
   ///
   /// Only photos sharing at least one 16-bit band are compared in full, which
   /// keeps the scan from being quadratic in the library size.
   static const int duplicateHashBandCount = 4;
+
+  /// Photos whose inside (EXIF) date is read per call to Android.
+  ///
+  /// Each read opens only the EXIF header; a hundred keeps one call short
+  /// while still finishing a large library quickly in the background.
+  static const int exifDateBackfillBatchSize = 100;
 
   /// Number of media rows the duplicate scan hashes per page.
   static const int duplicateScanPageSize = 100;
@@ -662,12 +670,6 @@ class AppConstants {
   /// under Pictures, so one sender folder stays one folder here.
   static const String syncReceiveDirectoryName = 'Drishya Sync';
 
-  /// Folder privacy-cleaned copies are saved into, under Pictures.
-  ///
-  /// The folder they always went to. Kept apart from the Device Sync folder,
-  /// so a cleaned copy is never mixed in with files from another phone.
-  static const String privacyExportDirectoryName = 'Gallery Transfers';
-
   /// Most bytes one Wi-Fi send carries.
   ///
   /// Keeps each send short, about 5 to 10 minutes on home Wi-Fi, so an
@@ -761,6 +763,19 @@ class AppConstants {
 
   /// Largest image OCR will accept, in bytes.
   static const int ocrMaxImageBytes = 32 * 1024 * 1024;
+
+  /// Longest side of the working copy made for the code scanner and the text
+  /// reader.
+  ///
+  /// Big enough for small print in OCR, and more than the barcode reader uses
+  /// (it scales to 2000 itself). About 35 MB of pixels at most, which a
+  /// low-end 32-bit phone can hold.
+  static const int toolStagingMaxSide = 2560;
+
+  /// App-private cache folder the working copies are written to.
+  ///
+  /// Must match `STAGE_FOLDER` in `ImageToolsChannelHandler.kt`.
+  static const String toolStagingFolderName = 'tool_input';
 
   /// Longest note the editor will store, in characters.
   static const int notesMaxLength = 20000;

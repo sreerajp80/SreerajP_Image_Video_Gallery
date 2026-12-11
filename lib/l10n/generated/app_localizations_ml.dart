@@ -280,6 +280,10 @@ class AppLocalizationsMl extends AppLocalizations {
   String get bodyEditorCannotOpen => 'ഈ ചിത്രത്തിൽ മാറ്റം വരുത്താൻ കഴിയില്ല';
 
   @override
+  String get bodyEditorOpenTrashed =>
+      'ഇത് എഡിറ്റ് ചെയ്യാൻ ആദ്യം ട്രാഷിൽ നിന്ന് പുനഃസ്ഥാപിക്കുക.';
+
+  @override
   String get bodyEditorTooLarge =>
       'ഈ ചിത്രം ഈ ഉപകരണത്തിൽ എഡിറ്റ് ചെയ്യാൻ വളരെ വലുതാണ്';
 
@@ -1191,6 +1195,10 @@ class AppLocalizationsMl extends AppLocalizations {
 
   @override
   String get labelCleanerKindSimilar => 'കാഴ്ചയിൽ ഒരുപോലെ';
+
+  @override
+  String get bodyCleanerSimilarWarning =>
+      'ഇവ വ്യത്യസ്ത ചിത്രങ്ങളാകാം. ഇല്ലാതാക്കുന്നതിന് മുമ്പ് ഓരോന്നും പരിശോധിക്കുക.';
 
   @override
   String bodyCleanerMemberCount(int count) {
@@ -3341,13 +3349,6 @@ class AppLocalizationsMl extends AppLocalizations {
   String get descSettingsDeveloperSubtitle => 'മീഡിയ സ്കാനർ ടൂളുകൾ';
 
   @override
-  String get titleViewerTrashConfirm => 'ട്രാഷിലേക്ക് മാറ്റണോ?';
-
-  @override
-  String get bodyViewerTrashConfirm =>
-      'ഈ ഇനം ട്രാഷിലേക്ക് മാറ്റപ്പെടും. ട്രാഷ് ആൽബത്തിൽ നിന്ന് ഇത് എപ്പോൾ വേണമെങ്കിലും പുനഃസ്ഥാപിക്കാം.';
-
-  @override
   String get bodyViewerTrashSuccess => 'ട്രാഷിലേക്ക് മാറ്റി';
 
   @override
@@ -3434,7 +3435,7 @@ class AppLocalizationsMl extends AppLocalizations {
   String get tabTimeline => 'ടൈംലൈൻ';
 
   @override
-  String get tabFolders => 'ഫോൾഡറുകൾ';
+  String get tabFolders => 'ഫോൾഡർ';
 
   @override
   String get tabAlbums => 'ആൽബങ്ങൾ';
@@ -3465,6 +3466,12 @@ class AppLocalizationsMl extends AppLocalizations {
   String get emptyFolders => 'ഫോൾഡറുകളൊന്നും കണ്ടെത്തിയില്ല';
 
   @override
+  String get labelFolderInternalStorage => 'ആന്തരിക സംഭരണം';
+
+  @override
+  String get labelFolderSdCard => 'SD കാർഡ്';
+
+  @override
   String get bodyFoldersEmpty =>
       'ഉപകരണത്തിലെ ചിത്രങ്ങളും വീഡിയോകളും തിരയാൻ താഴേക്ക് വലിക്കുക.';
 
@@ -3492,7 +3499,7 @@ class AppLocalizationsMl extends AppLocalizations {
   String get labelPrivacyTabStripper => 'EXIF നീക്കം ചെയ്യൽ';
 
   @override
-  String get labelPrivacyTabGeofence => 'GPS ജിയോഫെൻസ് ഷിഫ്റ്റർ';
+  String get labelPrivacyTabGeofence => 'സ്ഥാനം മാറ്റൽ';
 
   @override
   String get actionPrivacyStripAndShare =>
@@ -3596,8 +3603,8 @@ class AppLocalizationsMl extends AppLocalizations {
   String get bodyPrivacyAuditClean => 'സെൻസിറ്റീവ് വിവരങ്ങൾ ഒന്നുമില്ല';
 
   @override
-  String bodyPrivacyAuditSensitiveDetails(String gps, String camera) {
-    return 'അടങ്ങിയിരിക്കുന്നത്: $gps $camera';
+  String bodyPrivacyAuditSensitiveDetails(String details) {
+    return 'അടങ്ങിയിരിക്കുന്നത്: $details';
   }
 
   @override
@@ -4603,4 +4610,24 @@ class AppLocalizationsMl extends AppLocalizations {
   @override
   String get descStartVideosMuted =>
       'വീഡിയോകൾ ശബ്ദമില്ലാതെ തുറക്കും, അതിനാൽ അബദ്ധത്തിൽ തുറന്ന വീഡിയോ ഉറക്കെ പ്ലേ ആകില്ല. ശബ്ദം ഓണാക്കാൻ സ്പീക്കർ ബട്ടൺ തൊടുക.';
+
+  @override
+  String get titlePickPhoto => 'ഫോട്ടോ തിരഞ്ഞെടുക്കുക';
+
+  @override
+  String get titlePickVideo => 'വീഡിയോ തിരഞ്ഞെടുക്കുക';
+
+  @override
+  String get titlePickAny => 'ഒരു ഇനം തിരഞ്ഞെടുക്കുക';
+
+  @override
+  String labelPickDone(int count) {
+    return 'പൂർത്തിയായി ($count)';
+  }
+
+  @override
+  String get tooltipPickCancel => 'റദ്ദാക്കുക';
+
+  @override
+  String get errorPickFailed => 'ഇനം അയയ്ക്കാനായില്ല.';
 }

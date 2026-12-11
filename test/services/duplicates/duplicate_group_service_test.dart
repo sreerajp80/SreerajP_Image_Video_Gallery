@@ -96,8 +96,8 @@ void main() {
     });
 
     test('a burst of five becomes one group, not ten pairs', () {
-      // Each shot is a little further from the first, but every neighbouring
-      // pair is close. The union-find has to merge them into a single group.
+      // Each shot is a little further from the first, but every pair is
+      // still close, so all five belong together.
       final items = <MediaItem>[for (var i = 0; i < 5; i++) item('burst$i')];
       final hashes = <String, MediaHashes>{
         for (var i = 0; i < 5; i++)
@@ -112,6 +112,73 @@ void main() {
 
       expect(groups.length, 1);
       expect(groups.first.memberCount, 5);
+    });
+
+    test('look-alikes are not chained into one group', () {
+      // a~b and b~c are close, but a and c are far apart: a chain would put
+      // all three in one group although a and c are different pictures.
+      final items = <MediaItem>[item('a'), item('b'), item('c')];
+      final hashes = <String, MediaHashes>{
+        'a': const MediaHashes(mediaId: 'a', pHash: base, dHash: base),
+        'b': MediaHashes(
+          mediaId: 'b',
+          pHash: flip(base, 5),
+          dHash: flip(base, 5),
+        ),
+        'c': MediaHashes(
+          mediaId: 'c',
+          pHash: flip(base, 5) ^ (0x1F << 20),
+          dHash: flip(base, 5) ^ (0x1F << 20),
+        ),
+      };
+
+      final groups = service.buildGroups(items: items, hashes: hashes);
+
+      expect(groups.length, 1);
+      expect(groups.first.memberCount, 2);
+      expect(
+        groups.first.items.map((i) => i.id).toSet().containsAll(<String>{
+          'a',
+          'c',
+        }),
+        isFalse,
+      );
+    });
+
+    test('screenshots are only matched as exact copies', () {
+      MediaItem shot(String id) => MediaItem(
+        id: id,
+        path: '/storage/emulated/0/Pictures/Screenshots/Screenshot_$id.png',
+        displayName: 'Screenshot_$id.png',
+        mediaType: MediaType.image,
+        mimeType: 'image/png',
+        size: 1000,
+        dateAdded: DateTime(2026),
+        dateModified: DateTime(2026),
+      );
+      final items = <MediaItem>[shot('a'), shot('b')];
+      final hashes = <String, MediaHashes>{
+        'a': const MediaHashes(mediaId: 'a', pHash: base, dHash: base),
+        'b': const MediaHashes(mediaId: 'b', pHash: base, dHash: base),
+      };
+
+      final groups = service.buildGroups(items: items, hashes: hashes);
+
+      expect(groups, isEmpty);
+    });
+
+    test('cliqueGroups keeps only groups where all members match', () {
+      final groups = DuplicateGroupService.cliqueGroups(<String, Set<String>>{
+        'a': <String>{'b', 'c'},
+        'b': <String>{'a'},
+        'c': <String>{'a', 'd'},
+        'd': <String>{'c'},
+      });
+
+      expect(groups, <List<String>>[
+        <String>['a', 'b'],
+        <String>['c', 'd'],
+      ]);
     });
 
     test('a photo already in an exact group is not put in a similar one', () {

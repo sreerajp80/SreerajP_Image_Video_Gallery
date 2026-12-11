@@ -78,8 +78,11 @@ class ViewerAppBar extends StatelessWidget {
                   icon: Icons.arrow_back,
                   tooltip: l10n.tooltipViewerClose,
                   onPressed: () {
-                    if (Navigator.of(context).canPop()) {
-                      Navigator.of(context).pop();
+                    final navigator = Navigator.of(context);
+                    if (navigator.canPop()) {
+                      // maybePop, not pop: it lets the viewer's PopScope
+                      // send an "Open with" launch back to the calling app.
+                      navigator.maybePop();
                     } else {
                       SystemNavigator.pop();
                     }
@@ -126,11 +129,8 @@ class ViewerAppBar extends StatelessWidget {
                       tooltip: l10n.labelShare,
                       onPressed: onShare!,
                     ),
-                  _ViewerCircleButton(
-                    icon: Icons.shield_outlined,
-                    tooltip: l10n.tooltipPrivacyScrubberTitle,
-                    onPressed: onPrivacyScrubber,
-                  ),
+                  // The Privacy Scrubber lives in the menu only: the bar is
+                  // crowded and cut the file name short.
                   Container(
                     margin: const EdgeInsets.symmetric(horizontal: 4),
                     decoration: const BoxDecoration(

@@ -14,6 +14,8 @@ import 'package:in_sreerajp_imgvidgal/models/editor/tone_adjustments.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/watermark_config.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/convert_providers.dart';
+import 'package:in_sreerajp_imgvidgal/services/convert/image_codec_channel.dart';
 import 'package:in_sreerajp_imgvidgal/repositories/media_repository.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/editor/crop_transform_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/editor/editor_render_worker.dart';
@@ -184,6 +186,19 @@ final redactionToolSettingsProvider =
       return const RedactionToolSettings();
     });
 
+/// The edit that was last saved as a copy, per photo, or null before any save.
+///
+/// Leaving the editor asks "discard edits?" only when the edit on screen is
+/// different from this one, so a just-saved edit does not trigger the
+/// warning. Cleared with the editor.
+final editorSavedSessionProvider = StateProvider.autoDispose
+    .family<EditSession?, String>((ref, mediaId) => null);
+
+/// Whether [session] holds changes that are not in a saved copy yet.
+bool editorHasUnsavedChanges(EditSession session, EditSession? saved) {
+  return session.isDirty && session != saved;
+}
+
 /// Holds the edit being built, and its undo and redo history.
 ///
 /// Every tool calls a method here and gets a new immutable session back. The
@@ -250,12 +265,19 @@ class EditSessionNotifier extends StateNotifier<EditSession> {
   }
 
   /// Locks the crop box to an aspect shape and reshapes it to match.
+  ///
+  /// [imageSize] is the upright photo before any quarter turn in the edit;
+  /// the shape is worked out against the photo as it is shown now.
   void setAspectPreset(CropAspectPreset preset, PixelSize imageSize) {
-    final ratio = _cropService.ratioFor(preset, imageSize);
+    final shown = _cropService.sizeAfterQuarterTurns(
+      imageSize,
+      state.crop.quarterTurns,
+    );
+    final ratio = _cropService.ratioFor(preset, shown);
     final reshaped = _cropService.applyAspectRatio(
       state.crop.rect,
       ratio,
-      imageSize,
+      shown,
     );
     _push(
       state.copyWith(
@@ -265,11 +287,35 @@ class EditSessionNotifier extends StateNotifier<EditSession> {
   }
 
   /// Turns the photo a quarter turn.
-  void rotateQuarter({bool clockwise = true}) {
+  ///
+  /// The crop box turns with the photo and keeps the chosen shape, so a
+  /// "Square" crop is still square after a turn. [imageSize] is the upright
+  /// photo before any quarter turn; without it the shape is not re-checked.
+  void rotateQuarter({bool clockwise = true, PixelSize? imageSize}) {
+    final crop = state.crop;
     final turns = _cropService.normalizeQuarterTurns(
-      state.crop.quarterTurns + (clockwise ? 1 : -1),
+      crop.quarterTurns + (clockwise ? 1 : -1),
     );
-    _push(state.copyWith(crop: state.crop.copyWith(quarterTurns: turns)));
+    // One mirror makes an added turn look like a turn the other way on
+    // screen, and the crop box follows what is on screen.
+    final mirrored = crop.flipHorizontal != crop.flipVertical;
+    var rect = _cropService.rotateRectQuarter(
+      crop.rect,
+      clockwise: clockwise != mirrored,
+    );
+    if (imageSize != null && crop.aspectPreset != CropAspectPreset.free) {
+      final shown = _cropService.sizeAfterQuarterTurns(imageSize, turns);
+      rect = _cropService.applyAspectRatio(
+        rect,
+        _cropService.ratioFor(crop.aspectPreset, shown),
+        shown,
+      );
+    }
+    _push(
+      state.copyWith(
+        crop: crop.copyWith(quarterTurns: turns, rect: rect),
+      ),
+    );
   }
 
   /// Sets the fine levelling angle.
@@ -546,13 +592,18 @@ class EditorSaveController extends StateNotifier<AsyncValue<SaveOutcome?>> {
   final EditorSaveService _saveService;
   final MediaRepository _repository;
 
+  /// Android's JPEG encoder, or null to encode in Dart (tests).
+  final ImageCodecChannel? _codec;
+
   EditorSaveController({
     required ImageRenderPipeline pipeline,
     required EditorSaveService saveService,
     required MediaRepository repository,
+    ImageCodecChannel? codec,
   }) : _pipeline = pipeline,
        _saveService = saveService,
        _repository = repository,
+       _codec = codec,
        super(const AsyncValue<SaveOutcome?>.data(null));
 
   /// Renders the edit at full resolution and writes it as a new file.
@@ -571,19 +622,31 @@ class EditorSaveController extends StateNotifier<AsyncValue<SaveOutcome?>> {
       final format = RenderFormat.forFileName(item.displayName);
       final logoBytes = await _readLogoBytes(session.watermark, _repository);
 
-      final rendered = await _pipeline.renderInBackground(
-        RenderRequest(
-          sourceBytes: sourceBytes,
-          sessionJson: session.toJson(),
-          format: format,
-          logoBytes: logoBytes,
-          captureDate: item.dateTaken,
-        ),
+      RenderRequest request({required bool pixelsForJpeg}) => RenderRequest(
+        sourceBytes: sourceBytes,
+        sessionJson: session.toJson(),
+        format: format,
+        logoBytes: logoBytes,
+        captureDate: item.dateTaken,
+        pixelsForJpeg: pixelsForJpeg,
       );
+
+      final codec = _codec;
+      Uint8List? bytes;
+      if (codec != null && format == RenderFormat.jpeg) {
+        bytes = await _encodeNatively(
+          codec,
+          await _pipeline.renderInBackground(request(pixelsForJpeg: true)),
+        );
+      }
+      // PNG, or Android's encoder failed: the Dart encoder does it all.
+      bytes ??= (await _pipeline.renderInBackground(
+        request(pixelsForJpeg: false),
+      )).bytes;
 
       final outcome = await _saveService.saveCopy(
         sourcePath: item.path,
-        bytes: rendered.bytes,
+        bytes: bytes,
         format: format,
       );
       state = AsyncValue<SaveOutcome?>.data(outcome);
@@ -594,6 +657,29 @@ class EditorSaveController extends StateNotifier<AsyncValue<SaveOutcome?>> {
 
   /// Clears the result so the screen stops showing the last message.
   void clear() => state = const AsyncValue<SaveOutcome?>.data(null);
+
+  /// Encodes raw pixels with Android's JPEG encoder and puts the kept EXIF
+  /// back. Null when the encoder fails, so the caller can use Dart instead.
+  Future<Uint8List?> _encodeNatively(
+    ImageCodecChannel codec,
+    RenderResult rendered,
+  ) async {
+    if (!rendered.isRawRgba) return rendered.bytes;
+    try {
+      final jpeg = await codec.encodeJpeg(
+        pixels: rendered.bytes,
+        width: rendered.width,
+        height: rendered.height,
+        quality: AppConstants.editorJpegQuality,
+      );
+      return _pipeline.addExifToJpeg(jpeg, rendered.exif);
+    } on ImageCodecException catch (error) {
+      AppLogger.warning(
+        'Native JPEG save failed; using Dart: ${error.message}',
+      );
+      return null;
+    }
+  }
 }
 
 /// Controller the editor's save button talks to.
@@ -606,6 +692,7 @@ final editorSaveControllerProvider =
         pipeline: ref.watch(imageRenderPipelineProvider),
         saveService: ref.watch(editorSaveServiceProvider),
         repository: ref.watch(mediaRepositoryProvider),
+        codec: ref.watch(imageCodecChannelProvider),
       );
     });
 

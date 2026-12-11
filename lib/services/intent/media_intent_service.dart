@@ -18,6 +18,11 @@ class MediaIntentData {
   /// name or size: nothing about it is sent across.
   final bool refused;
 
+  /// The gallery's own MediaStore id for this link, when Android could tell
+  /// (see `IntentChannelHandler.findMediaStoreId`). It is only a key for the
+  /// app's own database, never used to open a file. Null when unknown.
+  final String? mediaStoreId;
+
   const MediaIntentData({
     required this.uri,
     required this.mimeType,
@@ -25,6 +30,7 @@ class MediaIntentData {
     required this.size,
     required this.isVideo,
     this.refused = false,
+    this.mediaStoreId,
   });
 
   /// A link that `IncomingUriRules` refused on the Kotlin side.
@@ -34,7 +40,8 @@ class MediaIntentData {
       displayName = '',
       size = 0,
       isVideo = false,
-      refused = true;
+      refused = true,
+      mediaStoreId = null;
 
   /// Whether there is anything to act on: an openable link or a refusal the
   /// user should be told about.
@@ -48,6 +55,12 @@ class MediaIntentData {
     final size = (map['size'] as num?)?.toInt() ?? 0;
     final isVideo =
         map['isVideo'] == true || mimeType.toLowerCase().startsWith('video/');
+    // Only a plain positive number is a MediaStore id. Anything else is
+    // dropped, so a bad value can never reach a database query.
+    final rawId = map['mediaStoreId']?.toString();
+    final mediaStoreId = rawId != null && _mediaStoreIdPattern.hasMatch(rawId)
+        ? rawId
+        : null;
 
     return MediaIntentData(
       uri: uri,
@@ -55,8 +68,11 @@ class MediaIntentData {
       displayName: displayName,
       size: size,
       isVideo: isVideo,
+      mediaStoreId: mediaStoreId,
     );
   }
+
+  static final RegExp _mediaStoreIdPattern = RegExp(r'^[1-9][0-9]{0,18}$');
 }
 
 /// Listens for and resolves incoming media view intents from other apps.
@@ -115,6 +131,21 @@ class MediaIntentService {
     MediaIntentData data,
     MediaRepository repository,
   ) async {
+    // 0. The gallery's own id, when Android could map the link to MediaStore.
+    // This is what lets a file manager link open inside the timeline.
+    final mediaStoreId = data.mediaStoreId;
+    if (mediaStoreId != null) {
+      try {
+        final itemById = await repository.getMediaItemById(mediaStoreId);
+        if (itemById != null) return itemById;
+      } catch (error) {
+        AppLogger.warning(
+          'Looking up a shared item by id failed',
+          error: error,
+        );
+      }
+    }
+
     // 1. Try to find the item in SQLite by URI. A failed lookup is not fatal:
     // the item can still be shown as an outside file (step 3), so it is
     // logged and the next step is tried. The link itself is never logged.

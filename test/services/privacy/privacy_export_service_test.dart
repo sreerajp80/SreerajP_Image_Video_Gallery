@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/privacy/gps_fuzz_result.dart';
 import 'package:in_sreerajp_imgvidgal/models/privacy/privacy_scrub_options.dart';
@@ -173,7 +174,8 @@ void main() {
       );
 
       expect(result, PrivacyExportResult.done);
-      expect(channel.publishedNames, <String>['clean_42_m1.jpg']);
+      // Beside the original, like the Editor's copies.
+      expect(channel.publishedTo, <String>['DCIM/clean_42_m1.jpg']);
       expect(tempDir.listSync(), isEmpty);
     });
 
@@ -181,12 +183,41 @@ void main() {
       final result = await build().saveFuzzed(_item(), _fuzz);
 
       expect(result, PrivacyExportResult.done);
-      expect(channel.publishedNames, <String>['fuzzed_42_m1.jpg']);
+      expect(channel.publishedTo, <String>['DCIM/fuzzed_42_m1.jpg']);
       expect(tempDir.listSync(), isEmpty);
     });
 
+    test('Android 9 and older write the copy beside the original', () async {
+      channel.publishToUnsupported = true;
+      final written = <String>[];
+
+      final result = await PrivacyExportService(
+        readOriginal: (_) async => original,
+        channel: channel,
+        share: share,
+        scrubber: const ExifScrubberService(),
+        geofence: GpsGeofenceService(),
+        tempDirectory: () async => tempDir,
+        now: () => DateTime.fromMillisecondsSinceEpoch(42),
+        writeFile: (path, _) async => written.add(path),
+      ).saveScrubbed(_item(), PrivacyScrubOptions.fullScrub);
+
+      expect(result, PrivacyExportResult.done);
+      expect(written, <String>['/storage/emulated/0/DCIM/clean_42_m1.jpg']);
+      expect(tempDir.listSync(), isEmpty);
+    });
+
+    test('a folder that cannot take photos uses the edits folder', () {
+      expect(
+        PrivacyExportService.targetFolderFor(
+          '/storage/emulated/0/Download/a.jpg',
+        ),
+        AppConstants.editorFallbackDirectory,
+      );
+    });
+
     test('a refused publish is a failure and leaves no temp file', () async {
-      channel.publishThrows = true;
+      channel.publishToThrows = true;
 
       final result = await build().saveScrubbed(
         _item(),
@@ -208,7 +239,7 @@ void main() {
       );
 
       expect(result, PrivacyExportResult.unreadable);
-      expect(channel.publishedNames, isEmpty);
+      expect(channel.publishedTo, isEmpty);
       expect(share.sharedNames, isEmpty);
     });
 

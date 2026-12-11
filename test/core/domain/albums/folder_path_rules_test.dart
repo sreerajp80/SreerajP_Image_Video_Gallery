@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_sreerajp_imgvidgal/core/domain/albums/folder_path_rules.dart';
+import 'package:in_sreerajp_imgvidgal/models/album_summary.dart';
 
 void main() {
   group('parentDirectory', () {
@@ -143,6 +144,68 @@ void main() {
       expect(
         FolderPathRules.isDirectlyInside('/DCIM/Camera/a.jpg', '/DCIM/Camera/'),
         isTrue,
+      );
+    });
+  });
+
+  group('storageRootKind', () {
+    test('the top of the phone storage is internal', () {
+      expect(
+        FolderPathRules.storageRootKind('/storage/emulated/0'),
+        StorageRootKind.internal,
+      );
+      expect(
+        FolderPathRules.storageRootKind('/storage/emulated/10/'),
+        StorageRootKind.internal,
+      );
+    });
+
+    test('the top of a memory card is an SD card', () {
+      expect(
+        FolderPathRules.storageRootKind('/storage/1A2B-3C4D'),
+        StorageRootKind.sdCard,
+      );
+    });
+
+    test('an ordinary folder is neither', () {
+      expect(
+        FolderPathRules.storageRootKind('/storage/emulated/0/DCIM'),
+        StorageRootKind.none,
+      );
+    });
+  });
+
+  group('folderLabels', () {
+    test('a unique name is shown on its own', () {
+      final labels = FolderPathRules.folderLabels(<String>[
+        '/storage/emulated/0/DCIM/Camera',
+        '/storage/emulated/0/Download',
+      ]);
+      expect(labels['/storage/emulated/0/DCIM/Camera'], 'Camera');
+      expect(labels['/storage/emulated/0/Download'], 'Download');
+    });
+
+    test('a shared name gets its parent added', () {
+      final labels = FolderPathRules.folderLabels(<String>[
+        '/storage/emulated/0/DCIM/Camera',
+        '/storage/emulated/0/Pictures/Camera',
+      ]);
+      expect(labels['/storage/emulated/0/DCIM/Camera'], 'Camera · DCIM');
+      expect(
+        labels['/storage/emulated/0/Pictures/Camera'],
+        'Camera · Pictures',
+      );
+    });
+
+    test('a folder at the top keeps its plain name', () {
+      final labels = FolderPathRules.folderLabels(<String>[
+        '/storage/emulated/0/QRForgeTest',
+        '/storage/emulated/0/Download/QRForgeTest',
+      ]);
+      expect(labels['/storage/emulated/0/QRForgeTest'], 'QRForgeTest');
+      expect(
+        labels['/storage/emulated/0/Download/QRForgeTest'],
+        'QRForgeTest · Download',
       );
     });
   });

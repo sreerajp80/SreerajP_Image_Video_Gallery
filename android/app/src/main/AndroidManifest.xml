@@ -179,6 +179,21 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Flutter's own deep-link support is OFF. Since Flutter 3.27 it
+                 is on by default: it takes the PATH of any incoming address
+                 and hands it to the router as a page address. An "open with"
+                 link such as content://media/external/images/media/123 then
+                 became the route /external/images/media/123 and showed
+                 "Page Not Found". Worse, a crafted address could open any
+                 screen the sending app chose.
+
+                 The app has no real deep links. "Open with" is handled only by
+                 IntentChannelHandler (Kotlin) and MediaIntentController (Dart),
+                 which check the link and open nothing but the viewer. -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -212,6 +227,30 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="video/*" />
+            </intent-filter>
+
+            <!-- Pick for other apps. When WhatsApp, a browser upload button
+                 or any other app asks the user to "choose a photo/video",
+                 Drishya is offered too. It opens the timeline in pick mode
+                 and hands back only the item the user tapped: its MediaStore
+                 address with a one-time read grant (IntentChannelHandler
+                 finishPick). Vault and trash items are never returned. -->
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <!-- Older apps pick with a MediaStore folder address, whose
+                     type is one of these. -->
+                <data android:mimeType="vnd.android.cursor.dir/image" />
+                <data android:mimeType="vnd.android.cursor.dir/video" />
             </intent-filter>
         </activity>
 

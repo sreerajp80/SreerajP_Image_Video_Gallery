@@ -59,10 +59,14 @@ class DuplicateScanState {
     return (processed / total).clamp(0.0, 1.0);
   }
 
-  /// Total bytes that could be freed across every group.
+  /// Bytes that could be freed by removing the extra exact copies.
+  ///
+  /// Only byte-for-byte copies count. A "Looks the same" group is a guess,
+  /// so adding it here would promise space the user may not want to free.
   int get reclaimableBytes {
     var total = 0;
     for (final group in groups) {
+      if (group.kind != DuplicateGroupKind.exact) continue;
       total += group.reclaimableBytes;
     }
     return total;

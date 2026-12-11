@@ -15,6 +15,7 @@ import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/privacy_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/settings_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/timeline_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/batch_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/trash_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/vault_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/viewer_providers.dart';
@@ -214,7 +215,18 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
   }
 
   /// Asks how to delete this item: to the trash, or for good.
+  ///
+  /// The choice sheet is the one question before a trash move. With "Ask
+  /// before deleting" off, Delete moves to the trash at once (Undo is
+  /// offered); "Delete permanently" stays in the trash screen.
   Future<void> _delete(MediaItem item) async {
+    final askFirst = ref.read(confirmDestructiveProvider);
+    if (!ref
+        .read(batchActionRulesProvider)
+        .asksHowToDelete(askFirst: askFirst)) {
+      await _moveToTrash(item);
+      return;
+    }
     final choice = await showDeleteChoiceSheet(
       context,
       count: 1,
@@ -231,16 +243,12 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     }
   }
 
-  /// Moves this item into the trash with an undo action.
+  /// Moves this item into the trash with an undo action, and shows the
+  /// next photo (or the one before, when this was the last).
   ///
-  /// Asks once more first while "Ask before deleting" is on. When it is off,
-  /// picking "Move to trash" in the choice sheet is enough, and the snackbar
-  /// can undo it.
+  /// The viewer closes only when nothing is left to show.
   Future<void> _moveToTrash(MediaItem item) async {
-    if (ref.read(confirmDestructiveProvider)) {
-      final agreed = await confirmViewerMoveToTrash(context);
-      if (!agreed || !mounted) return;
-    }
+    final staysOpen = _stepAwayFrom(item);
     final l10n = AppLocalizations.of(context)!;
     final actions = ref.read(viewerActionsProvider);
     await actions.moveToTrash(item.id);
@@ -260,9 +268,32 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
       ),
     );
 
-    if (Navigator.of(context).canPop()) {
+    // Nothing else to show: close, as before.
+    if (!staysOpen && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
+  }
+
+  /// Points the viewer at the neighbour of [item] before [item] leaves the
+  /// list, so the page that follows is the next photo, not a blank screen.
+  ///
+  /// Returns false when there is no neighbour, so the viewer should close.
+  bool _stepAwayFrom(MediaItem item) {
+    final list = ref.read(timelineItemsProvider).value;
+    if (list == null) return false;
+    final index = list.indexWhere((entry) => entry.id == item.id);
+    if (index < 0) return false;
+    final neighbour = index + 1 < list.length
+        ? list[index + 1]
+        : (index > 0 ? list[index - 1] : null);
+    if (neighbour == null) return false;
+    // The trashed item is gone from the next list, so the neighbour moves
+    // into its place (or stays where it is, for the one before).
+    setState(() {
+      _currentItemId = neighbour.id;
+      _transform = ViewerTransform.initial;
+    });
+    return true;
   }
 
   /// Restores a trashed item back to the main library.
@@ -501,7 +532,9 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     _dismissVelocity = 0;
 
     if (shouldClose && mounted) {
-      if (Navigator.of(context).canPop()) {
+      if (_leavesAppOnBack) {
+        _leaveToCallingApp();
+      } else if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       } else {
         SystemNavigator.pop();
@@ -523,9 +556,27 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
     }
   }
 
+  /// Whether this viewer was opened by a fresh "Open with" launch, so back
+  /// should return to the app that asked rather than to the timeline.
+  bool get _leavesAppOnBack =>
+      ref.read(openWithLaunchProvider) == widget.mediaId;
+
+  /// Returns to the app that asked to open this file.
+  ///
+  /// The viewer is popped first, so if the user comes back to this app later
+  /// (from recents or the launcher) they land on the timeline, not on a
+  /// viewer whose back button would leave again.
+  void _leaveToCallingApp() {
+    ref.read(openWithLaunchProvider.notifier).clear();
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.pop();
+    SystemNavigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final leavesAppOnBack = ref.watch(openWithLaunchProvider) == widget.mediaId;
     // Held for the whole visit, so the mute choice carries from one video to
     // the next even when photos sit between them. A listen, not a watch, so a
     // tap on mute does not rebuild the whole viewer.
@@ -536,46 +587,64 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
 
     final items = ref.watch(timelineItemsProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: items.when(
-        // A reload (for example after a star tap) keeps the old list on screen.
-        // Dropping to the one-item fallback here would move the page to 0
-        // without telling the rest of the viewer, so the picture and the title
-        // would show different items.
-        skipLoadingOnReload: true,
-        loading: () {
-          if (singleItem != null) {
-            return _buildContent(context, <MediaItem>[singleItem], 0, l10n);
-          }
-          return const ColoredBox(
-            color: Colors.black,
-            child: Center(child: CircularProgressIndicator()),
-          );
-        },
-        error: (error, _) {
-          if (singleItem != null) {
-            return _buildContent(context, <MediaItem>[singleItem], 0, l10n);
-          }
-          return _ViewerMessageScreen(message: l10n.errorScanFailed);
-        },
-        data: (list) {
-          final startIndex = list.indexWhere(
-            (item) => item.id == widget.mediaId,
-          );
-          final displayList = startIndex >= 0
-              ? list
-              : (singleItem != null
-                    ? <MediaItem>[singleItem]
-                    : const <MediaItem>[]);
+    return PopScope(
+      canPop: !leavesAppOnBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leaveToCallingApp();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: items.when(
+          // A reload (for example after a star tap) keeps the old list on screen.
+          // Dropping to the one-item fallback here would move the page to 0
+          // without telling the rest of the viewer, so the picture and the title
+          // would show different items.
+          skipLoadingOnReload: true,
+          loading: () {
+            if (singleItem != null) {
+              return _buildContent(context, <MediaItem>[singleItem], 0, l10n);
+            }
+            return const ColoredBox(
+              color: Colors.black,
+              child: Center(child: CircularProgressIndicator()),
+            );
+          },
+          error: (error, _) {
+            if (singleItem != null) {
+              return _buildContent(context, <MediaItem>[singleItem], 0, l10n);
+            }
+            return _ViewerMessageScreen(message: l10n.errorScanFailed);
+          },
+          data: (list) {
+            var startIndex = list.indexWhere(
+              (item) => item.id == widget.mediaId,
+            );
+            // The photo the viewer opened on may have left the list (moved
+            // to the trash from here). Keep paging the list from the photo
+            // now on screen rather than falling back to the gone one.
+            final trackedId = _currentItemId;
+            if (startIndex < 0 && trackedId != null) {
+              startIndex = list.indexWhere((item) => item.id == trackedId);
+            }
+            final displayList = startIndex >= 0
+                ? list
+                : (singleItem != null
+                      ? <MediaItem>[singleItem]
+                      : const <MediaItem>[]);
 
-          if (displayList.isEmpty) {
-            return _ViewerMessageScreen(message: l10n.labelMediaUnavailable);
-          }
+            if (displayList.isEmpty) {
+              return _ViewerMessageScreen(message: l10n.labelMediaUnavailable);
+            }
 
-          final effectiveStartIndex = startIndex >= 0 ? startIndex : 0;
-          return _buildContent(context, displayList, effectiveStartIndex, l10n);
-        },
+            final effectiveStartIndex = startIndex >= 0 ? startIndex : 0;
+            return _buildContent(
+              context,
+              displayList,
+              effectiveStartIndex,
+              l10n,
+            );
+          },
+        ),
       ),
     );
   }

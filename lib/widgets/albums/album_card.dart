@@ -25,9 +25,15 @@ String smartAlbumLabel(AppLocalizations l10n, AlbumType type) {
 
 /// The name to draw for any album row.
 String albumDisplayName(AppLocalizations l10n, AlbumSummary summary) {
-  return summary.needsLocalizedName
-      ? smartAlbumLabel(l10n, summary.albumType)
-      : summary.name;
+  if (summary.needsLocalizedName) {
+    return smartAlbumLabel(l10n, summary.albumType);
+  }
+  // The top of a storage volume would otherwise show as "0".
+  return switch (summary.storageRootKind) {
+    StorageRootKind.internal => l10n.labelFolderInternalStorage,
+    StorageRootKind.sdCard => l10n.labelFolderSdCard,
+    StorageRootKind.none => summary.name,
+  };
 }
 
 /// One album in the albums grid.

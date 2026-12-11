@@ -280,6 +280,10 @@ class AppLocalizationsSa extends AppLocalizations {
   String get bodyEditorCannotOpen => 'इदं चित्रं सम्पादयितुं न शक्यते';
 
   @override
+  String get bodyEditorOpenTrashed =>
+      'सम्पादनाय प्रथमम् अवकरपात्रात् पुनःस्थाप्यताम्।';
+
+  @override
   String get bodyEditorTooLarge =>
       'इदं चित्रम् अस्मिन् उपकरणे सम्पादनाय अतिबृहत्';
 
@@ -1192,6 +1196,10 @@ class AppLocalizationsSa extends AppLocalizations {
 
   @override
   String get labelCleanerKindSimilar => 'सदृशरूपम्';
+
+  @override
+  String get bodyCleanerSimilarWarning =>
+      'एतानि भिन्नानि चित्राणि स्युः। लोपात् पूर्वं प्रत्येकं परीक्ष्यताम्।';
 
   @override
   String bodyCleanerMemberCount(int count) {
@@ -3333,13 +3341,6 @@ class AppLocalizationsSa extends AppLocalizations {
   String get descSettingsDeveloperSubtitle => 'माध्यमान्वीक्षणसाधनानि';
 
   @override
-  String get titleViewerTrashConfirm => 'अवकरपात्रं नीयताम् वा?';
-
-  @override
-  String get bodyViewerTrashConfirm =>
-      'इदं वस्तु अवकरपात्रं नेष्यते। \'अवकरपात्रम्\' सङ्कलनात् कदापि पुनःस्थापयितुं शक्यते।';
-
-  @override
   String get bodyViewerTrashSuccess => 'अवकरपात्रं नीतम्';
 
   @override
@@ -3453,6 +3454,12 @@ class AppLocalizationsSa extends AppLocalizations {
 
   @override
   String get emptyFolders => 'न किमपि संपुटं प्राप्तम्';
+
+  @override
+  String get labelFolderInternalStorage => 'आन्तरसङ्ग्रहः';
+
+  @override
+  String get labelFolderSdCard => 'SD-सङ्ग्रहपत्रम्';
 
   @override
   String get bodyFoldersEmpty =>
@@ -3586,8 +3593,8 @@ class AppLocalizationsSa extends AppLocalizations {
   String get bodyPrivacyAuditClean => 'संवेदनशीलः अधिदत्तांशः न प्राप्तः';
 
   @override
-  String bodyPrivacyAuditSensitiveDetails(String gps, String camera) {
-    return 'अन्तर्गतम्: $gps $camera';
+  String bodyPrivacyAuditSensitiveDetails(String details) {
+    return 'अन्तर्गतम्: $details';
   }
 
   @override
@@ -4593,4 +4600,24 @@ class AppLocalizationsSa extends AppLocalizations {
   @override
   String get descStartVideosMuted =>
       'दृश्यानि ध्वनिं विना उद्घाट्यन्ते, अतः प्रमादेन उद्घाटितं दृश्यम् उच्चैः न श्राव्यते। ध्वनिं प्रवर्तयितुं ध्वनिचिह्नं स्पृश्यताम्।';
+
+  @override
+  String get titlePickPhoto => 'चित्रं चीयताम्';
+
+  @override
+  String get titlePickVideo => 'दृश्यं चीयताम्';
+
+  @override
+  String get titlePickAny => 'माध्यमं चीयताम्';
+
+  @override
+  String labelPickDone(int count) {
+    return 'समाप्तम् ($count)';
+  }
+
+  @override
+  String get tooltipPickCancel => 'निरस्यताम्';
+
+  @override
+  String get errorPickFailed => 'माध्यमं प्रेषयितुं न शक्यते।';
 }

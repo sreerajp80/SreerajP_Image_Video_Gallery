@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:in_sreerajp_imgvidgal/widgets/common/grid_viewport_reporter.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/pick_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/selection_providers.dart';
 import 'package:in_sreerajp_imgvidgal/screens/home/albums_tab.dart';
 import 'package:in_sreerajp_imgvidgal/screens/home/folders_tab.dart';
@@ -62,8 +64,24 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
 
     // While a selection is running, hide the tab bar so it cannot clash with
     // the batch action bar that the individual tab screens show.
-    final showNavBar = !selecting;
+    // While picking for another app only the timeline is offered, so the tab
+    // bar is hidden for the whole pick.
+    final picking = ref.watch(isPickingProvider);
+    final showNavBar = !selecting && !picking;
 
+    // Reports the screen shape so the grids show more columns sideways.
+    return GridViewportReporter(
+      child: _buildScaffold(context, l10n, permission, picking, showNavBar),
+    );
+  }
+
+  Widget _buildScaffold(
+    BuildContext context,
+    AppLocalizations l10n,
+    AsyncValue<MediaPermissionStatus> permission,
+    bool picking,
+    bool showNavBar,
+  ) {
     return Scaffold(
       body: permission.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -100,9 +118,10 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
             );
           }
 
-          _maybeAskManageMedia(status);
+          // No "Manage media" question while another app waits for a pick.
+          if (!picking) _maybeAskManageMedia(status);
           return IndexedStack(
-            index: _tabIndex,
+            index: picking ? 0 : _tabIndex,
             children: const <Widget>[
               TimelineScreen(),
               MemoriesScreen(),

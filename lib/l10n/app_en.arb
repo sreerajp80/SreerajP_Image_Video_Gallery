@@ -375,6 +375,10 @@
   "@bodyEditorCannotOpen": {
     "description": "Shown when the file cannot be decoded or is too large"
   },
+  "bodyEditorOpenTrashed": "Restore this item from the trash to edit it.",
+  "@bodyEditorOpenTrashed": {
+    "description": "Shown when the editor is opened for an item that is in the trash"
+  },
   "bodyEditorTooLarge": "This photo is too large to edit on this device",
   "@bodyEditorTooLarge": {
     "description": "Shown when the file is above the editable size limit"
@@ -1624,6 +1628,10 @@
   "labelCleanerKindSimilar": "Looks the same",
   "@labelCleanerKindSimilar": {
     "description": "Badge for a visually similar group"
+  },
+  "bodyCleanerSimilarWarning": "These may be different pictures. Check each one before deleting.",
+  "@bodyCleanerSimilarWarning": {
+    "description": "Warning on a 'Looks the same' duplicate group: the match is a guess"
   },
   "bodyCleanerMemberCount": "{count} copies",
   "@bodyCleanerMemberCount": {
@@ -4139,14 +4147,6 @@
   "@descSettingsDeveloperSubtitle": {
     "description": "Subtitle for the developer card on the settings hub"
   },
-  "titleViewerTrashConfirm": "Move to trash?",
-  "@titleViewerTrashConfirm": {
-    "description": "Title of the confirmation dialog before moving an item to trash"
-  },
-  "bodyViewerTrashConfirm": "This item will be moved to the trash. You can restore it anytime from the Trash album.",
-  "@bodyViewerTrashConfirm": {
-    "description": "Body message of the confirmation dialog before moving an item to trash"
-  },
   "bodyViewerTrashSuccess": "Moved to trash",
   "@bodyViewerTrashSuccess": {
     "description": "Snackbar message shown after moving an item to trash"
@@ -4303,6 +4303,14 @@
   "@emptyFolders": {
     "description": "Shown when no device folders have been indexed"
   },
+  "labelFolderInternalStorage": "Internal storage",
+  "@labelFolderInternalStorage": {
+    "description": "Folder name shown for files at the root of the phone's own storage"
+  },
+  "labelFolderSdCard": "SD card",
+  "@labelFolderSdCard": {
+    "description": "Folder name shown for files at the root of a memory card"
+  },
   "bodyFoldersEmpty": "Pull down to scan for photos and videos on your device.",
   "@bodyFoldersEmpty": {
     "description": "Hint shown below the empty folders message"
@@ -4331,11 +4339,11 @@
   "@bodyPrivacyOpenScrubber": {
     "description": "Button to open privacy scrubber sheet"
   },
-  "labelPrivacyTabStripper": "EXIF Stripper",
+  "labelPrivacyTabStripper": "Strip data",
   "@labelPrivacyTabStripper": {
     "description": "Tab label for EXIF stripper"
   },
-  "labelPrivacyTabGeofence": "GPS Geofence Shifter",
+  "labelPrivacyTabGeofence": "Shift location",
   "@labelPrivacyTabGeofence": {
     "description": "Tab label for GPS geofence shifter"
   },
@@ -4472,15 +4480,13 @@
   "@bodyPrivacyAuditClean": {
     "description": "Audit badge when no sensitive EXIF tags are found"
   },
-  "bodyPrivacyAuditSensitiveDetails": "Contains {gps} {camera}",
+  "bodyPrivacyAuditSensitiveDetails": "Contains {details}",
   "@bodyPrivacyAuditSensitiveDetails": {
     "description": "Audit details list",
     "placeholders": {
-      "gps": {
-        "type": "String"
-      },
-      "camera": {
-        "type": "String"
+      "details": {
+        "type": "String",
+        "description": "The kinds of private data found, joined with commas"
       }
     }
   },
@@ -5769,5 +5775,34 @@
   "descStartVideosMuted": "Videos open with the sound off, so a clip opened by mistake does not play out loud. Tap the speaker button to turn the sound on.",
   "@descStartVideosMuted": {
     "description": "Privacy settings switch description for starting videos muted"
+  },
+  "titlePickPhoto": "Choose a photo",
+  "@titlePickPhoto": {
+    "description": "Timeline title when another app asked the user to choose one or more photos"
+  },
+  "titlePickVideo": "Choose a video",
+  "@titlePickVideo": {
+    "description": "Timeline title when another app asked the user to choose one or more videos"
+  },
+  "titlePickAny": "Choose an item",
+  "@titlePickAny": {
+    "description": "Timeline title when another app asked the user to choose photos or videos"
+  },
+  "labelPickDone": "Done ({count})",
+  "@labelPickDone": {
+    "description": "Button that sends the ticked items back to the app that asked for them",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tooltipPickCancel": "Cancel",
+  "@tooltipPickCancel": {
+    "description": "Tooltip of the X button that closes the pick screen without choosing anything"
+  },
+  "errorPickFailed": "Could not send the item.",
+  "@errorPickFailed": {
+    "description": "Shown when the chosen item could not be handed back to the app that asked for it"
   }
 }

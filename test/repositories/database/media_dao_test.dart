@@ -191,6 +191,90 @@ void main() {
         expect(remaining.first.id, 'm2');
       },
     );
+
+    group('dates inside photos', () {
+      test('unread photos are listed, videos are not', () async {
+        await mediaDao.batchUpsertMediaItems([
+          item1.copyWith(uri: 'content://media/1'),
+          item2.copyWith(uri: 'content://media/2'),
+        ]);
+
+        final unread = await mediaDao.getPhotosWithUnreadExifDate();
+
+        expect(unread.map((p) => p.id), <String>['m1']);
+        expect(unread.single.uri, 'content://media/1');
+      });
+
+      test('a saved inside date wins over Android\'s date', () async {
+        await mediaDao.batchUpsertMediaItems([
+          item1.copyWith(uri: 'content://media/1'),
+        ]);
+        final inside = DateTime(2019, 3, 4, 5, 6);
+
+        final dated = await mediaDao.setExifDates(<String, int>{
+          'm1': inside.millisecondsSinceEpoch,
+        });
+
+        expect(dated, 1);
+        final item = (await mediaDao.getMediaItemById('m1'))!;
+        expect(item.exifDateTaken, inside);
+        expect(item.effectiveDate, inside);
+        expect(await mediaDao.getPhotosWithUnreadExifDate(), isEmpty);
+      });
+
+      test('"no inside date" is remembered and not read again', () async {
+        await mediaDao.batchUpsertMediaItems([
+          item1.copyWith(uri: 'content://media/1'),
+        ]);
+
+        final dated = await mediaDao.setExifDates(<String, int>{'m1': 0});
+
+        expect(dated, 0);
+        expect(await mediaDao.getPhotosWithUnreadExifDate(), isEmpty);
+        final item = (await mediaDao.getMediaItemById('m1'))!;
+        expect(item.exifDateTaken, isNull);
+        expect(item.effectiveDate, item1.dateTaken);
+      });
+
+      test(
+        'a rescan keeps the inside date; a changed file clears it',
+        () async {
+          final photo = item1.copyWith(uri: 'content://media/1');
+          await mediaDao.batchUpsertMediaItems([photo]);
+          await mediaDao.setExifDates(<String, int>{
+            'm1': DateTime(2019).millisecondsSinceEpoch,
+          });
+
+          await mediaDao.batchUpsertMediaItems([photo]);
+          expect(
+            (await mediaDao.getMediaItemById('m1'))!.exifDateTaken,
+            DateTime(2019),
+          );
+
+          await mediaDao.batchUpsertMediaItems([photo.copyWith(size: 1)]);
+          expect(
+            (await mediaDao.getMediaItemById('m1'))!.exifDateTaken,
+            isNull,
+          );
+        },
+      );
+
+      test('the timeline sorts by the inside date', () async {
+        // m1 says "today" to Android but was really taken in 2019; m2 is
+        // a newer photo. Newest first, m2 must come before m1.
+        await mediaDao.batchUpsertMediaItems([
+          item1.copyWith(uri: 'content://media/1', dateTaken: DateTime(2030)),
+          item2.copyWith(uri: 'content://media/2'),
+        ]);
+        await mediaDao.setExifDates(<String, int>{
+          'm1': DateTime(2019).millisecondsSinceEpoch,
+        });
+
+        final items = await mediaDao.getMediaItems();
+
+        expect(items.map((i) => i.id).toList(), <String>['m2', 'm1']);
+      });
+    });
   });
 
   group('MediaDao.batchUpsertMediaItems on a rescan', () {

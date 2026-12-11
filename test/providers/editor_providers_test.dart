@@ -153,6 +153,36 @@ void main() {
       expect(rect.width, closeTo(rect.height / 2, 0.01));
     });
 
+    test('a square crop stays square after a quarter turn', () {
+      final notifier = buildNotifier();
+      const size = PixelSize(4160, 2340);
+
+      notifier.setAspectPreset(CropAspectPreset.square, size);
+      notifier.rotateQuarter(imageSize: size);
+
+      // After the turn the photo shows 2340 wide and 4160 tall.
+      final rect = notifier.state.crop.rect;
+      expect(notifier.state.crop.aspectPreset, CropAspectPreset.square);
+      expect(rect.isValid, isTrue);
+      expect(rect.width * 2340, closeTo(rect.height * 4160, 2340 * 0.01));
+    });
+
+    test('the crop box turns with the photo', () {
+      final notifier = buildNotifier();
+
+      notifier.setCropRect(
+        const NormalizedRect(left: 0, top: 0, right: 0.5, bottom: 0.25),
+      );
+      notifier.rotateQuarter();
+
+      final rect = notifier.state.crop.rect;
+      // The top-left strip moves to the top-right after a right turn.
+      expect(rect.left, closeTo(0.75, 0.001));
+      expect(rect.top, closeTo(0, 0.001));
+      expect(rect.right, closeTo(1, 0.001));
+      expect(rect.bottom, closeTo(0.5, 0.001));
+    });
+
     test('the mirrors toggle on and off', () {
       final notifier = buildNotifier();
 
@@ -389,6 +419,33 @@ void main() {
         await container.read(editorPreviewSourceProvider(key).future),
         isNull,
       );
+    });
+  });
+
+  group('editorHasUnsavedChanges', () {
+    test('a blank edit has nothing to save', () {
+      final blank = EditSession.initial('m1');
+      expect(editorHasUnsavedChanges(blank, null), isFalse);
+    });
+
+    test('a changed edit is unsaved until it is saved', () {
+      final edited = EditSession.initial(
+        'm1',
+      ).copyWith(tone: const ToneAdjustments(exposure: 0.3));
+
+      expect(editorHasUnsavedChanges(edited, null), isTrue);
+      expect(editorHasUnsavedChanges(edited, edited), isFalse);
+    });
+
+    test('a change after the save is unsaved again', () {
+      final saved = EditSession.initial(
+        'm1',
+      ).copyWith(tone: const ToneAdjustments(exposure: 0.3));
+      final changed = saved.copyWith(
+        tone: const ToneAdjustments(exposure: 0.5),
+      );
+
+      expect(editorHasUnsavedChanges(changed, saved), isTrue);
     });
   });
 }

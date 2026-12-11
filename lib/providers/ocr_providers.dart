@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/ocr/ocr_language.dart';
 import 'package:in_sreerajp_imgvidgal/models/ocr/ocr_result.dart';
+import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/services/ocr/ocr_engine.dart';
 import 'package:in_sreerajp_imgvidgal/services/ocr/ocr_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/ocr/ocr_text_cleaner.dart';
@@ -39,19 +41,32 @@ class OcrController extends StateNotifier<AsyncValue<OcrResult?>> {
 
   OcrController(this._ref) : super(const AsyncValue.data(null));
 
-  /// Reads the picture at [path] in the language currently chosen.
+  /// Reads the picture [item] in the language currently chosen.
   ///
   /// Tesseract on a large photo takes several seconds, which is why this is
   /// started by a tap rather than by a widget building.
-  Future<void> read(String path) async {
+  ///
+  /// Tesseract gets a working copy, never the picture's own path. Android 10
+  /// refuses to open another app's photo by path, and Tesseract crashes the
+  /// whole app on a file it cannot read. The copy is a PNG Android has
+  /// already decoded, and it is deleted as soon as the reading is done.
+  Future<void> read(MediaItem? item) async {
     state = const AsyncValue.loading();
+    final language = _ref.read(ocrLanguageProvider);
 
-    // The service never throws: every failure comes back as a result with a
-    // reason on it, so the screen always has something to say.
+    // Neither the stager nor the service throws: every failure comes back as
+    // a result with a reason on it, so the screen always has something to
+    // say.
     final result = await _ref
-        .read(ocrServiceProvider)
-        .readImage(path, language: _ref.read(ocrLanguageProvider));
-
+        .read(toolImageStagerProvider)
+        .useCopy<OcrResult>(
+          item,
+          run: (path) =>
+              _ref.read(ocrServiceProvider).readImage(path, language: language),
+          onUnavailable: () =>
+              OcrResult.failed(OcrFailure.unreadableImage, language: language),
+        );
+    if (!mounted) return;
     state = AsyncValue.data(result);
   }
 

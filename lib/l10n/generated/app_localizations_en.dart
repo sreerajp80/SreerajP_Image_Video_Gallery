@@ -279,6 +279,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyEditorCannotOpen => 'This photo cannot be edited';
 
   @override
+  String get bodyEditorOpenTrashed =>
+      'Restore this item from the trash to edit it.';
+
+  @override
   String get bodyEditorTooLarge =>
       'This photo is too large to edit on this device';
 
@@ -1188,6 +1192,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get labelCleanerKindSimilar => 'Looks the same';
+
+  @override
+  String get bodyCleanerSimilarWarning =>
+      'These may be different pictures. Check each one before deleting.';
 
   @override
   String bodyCleanerMemberCount(int count) {
@@ -3324,13 +3332,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get descSettingsDeveloperSubtitle => 'Media scanner tools';
 
   @override
-  String get titleViewerTrashConfirm => 'Move to trash?';
-
-  @override
-  String get bodyViewerTrashConfirm =>
-      'This item will be moved to the trash. You can restore it anytime from the Trash album.';
-
-  @override
   String get bodyViewerTrashSuccess => 'Moved to trash';
 
   @override
@@ -3446,6 +3447,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get emptyFolders => 'No folders found';
 
   @override
+  String get labelFolderInternalStorage => 'Internal storage';
+
+  @override
+  String get labelFolderSdCard => 'SD card';
+
+  @override
   String get bodyFoldersEmpty =>
       'Pull down to scan for photos and videos on your device.';
 
@@ -3470,10 +3477,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyPrivacyOpenScrubber => 'Open Privacy Controls';
 
   @override
-  String get labelPrivacyTabStripper => 'EXIF Stripper';
+  String get labelPrivacyTabStripper => 'Strip data';
 
   @override
-  String get labelPrivacyTabGeofence => 'GPS Geofence Shifter';
+  String get labelPrivacyTabGeofence => 'Shift location';
 
   @override
   String get actionPrivacyStripAndShare => 'Strip & Share';
@@ -3574,8 +3581,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyPrivacyAuditClean => 'No Sensitive Metadata Detected';
 
   @override
-  String bodyPrivacyAuditSensitiveDetails(String gps, String camera) {
-    return 'Contains $gps $camera';
+  String bodyPrivacyAuditSensitiveDetails(String details) {
+    return 'Contains $details';
   }
 
   @override
@@ -4579,4 +4586,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get descStartVideosMuted =>
       'Videos open with the sound off, so a clip opened by mistake does not play out loud. Tap the speaker button to turn the sound on.';
+
+  @override
+  String get titlePickPhoto => 'Choose a photo';
+
+  @override
+  String get titlePickVideo => 'Choose a video';
+
+  @override
+  String get titlePickAny => 'Choose an item';
+
+  @override
+  String labelPickDone(int count) {
+    return 'Done ($count)';
+  }
+
+  @override
+  String get tooltipPickCancel => 'Cancel';
+
+  @override
+  String get errorPickFailed => 'Could not send the item.';
 }

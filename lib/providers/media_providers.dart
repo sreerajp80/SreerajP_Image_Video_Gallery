@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/exif_date_backfill_service.dart';
+import 'package:in_sreerajp_imgvidgal/services/convert/image_codec_channel.dart';
 import 'package:in_sreerajp_imgvidgal/services/device/device_memory_service.dart';
 import 'package:in_sreerajp_imgvidgal/models/filter_options.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
@@ -9,6 +12,7 @@ import 'package:in_sreerajp_imgvidgal/services/media/media_permission_service.da
 import 'package:in_sreerajp_imgvidgal/services/media/media_scanner_service.dart';
 import 'package:in_sreerajp_imgvidgal/services/media/media_store_channel.dart';
 import 'package:in_sreerajp_imgvidgal/services/media/stale_cleanup_store.dart';
+import 'package:in_sreerajp_imgvidgal/services/media/tool_image_stager.dart';
 import 'package:in_sreerajp_imgvidgal/services/thumbnail/thumbnail_disk_cache.dart';
 import 'package:in_sreerajp_imgvidgal/services/thumbnail/thumbnail_memory_cache.dart';
 import 'package:in_sreerajp_imgvidgal/services/thumbnail/thumbnail_service.dart';
@@ -18,6 +22,15 @@ import 'package:flutter_riverpod/legacy.dart';
 /// Platform bridge to the Android MediaStore.
 final mediaStoreChannelProvider = Provider<MediaStoreChannel>((ref) {
   return PlatformMediaStoreChannel();
+});
+
+/// Working copies of gallery pictures for the code scanner and text reader.
+///
+/// The channel is made here rather than read from `imageCodecChannelProvider`
+/// because the convert providers already import this file. The channel holds
+/// no state, so a second instance costs nothing.
+final toolImageStagerProvider = Provider<ToolImageStager>((ref) {
+  return ToolImageStager(channel: ImageCodecChannel());
 });
 
 /// Whether Android will ask before a permanent delete, and the "Manage
@@ -159,16 +172,32 @@ class MediaScanController extends StateNotifier<AsyncValue<ScanResult?>> {
   /// app opens and resumes are: reloading 30,000 rows then is pure waste.
   final VoidCallback? _onLibraryChanged;
 
+  /// Reads the dates inside new photos after each scan; null in tests that
+  /// do not care.
+  final ExifDateBackfillService? _exifDateBackfill;
+
   MediaScanController({
     required MediaRepository repository,
     required MediaPermissionService permissionService,
     VoidCallback? onPermissionChecked,
     VoidCallback? onLibraryChanged,
+    ExifDateBackfillService? exifDateBackfill,
   }) : _repository = repository,
        _permissionService = permissionService,
        _onPermissionChecked = onPermissionChecked,
        _onLibraryChanged = onLibraryChanged,
+       _exifDateBackfill = exifDateBackfill,
        super(const AsyncValue<ScanResult?>.data(null));
+
+  /// Reads the inside dates of photos not read yet, after a scan, and
+  /// reloads the lists when any photo moved to its real date. Runs in the
+  /// background; the timeline is usable meanwhile.
+  Future<void> _readPhotoDates() async {
+    final backfill = _exifDateBackfill;
+    if (backfill == null) return;
+    final dated = await backfill.run();
+    if (dated > 0 && mounted) _onLibraryChanged?.call();
+  }
 
   /// Asks for permission if needed, then scans and indexes the device.
   Future<void> scan({bool incremental = false}) async {
@@ -194,6 +223,7 @@ class MediaScanController extends StateNotifier<AsyncValue<ScanResult?>> {
       final result = await _repository.scanDevice(incremental: incremental);
       state = AsyncValue<ScanResult?>.data(result);
       if (result.libraryChanged) _onLibraryChanged?.call();
+      unawaited(_readPhotoDates());
     } catch (e, st) {
       state = AsyncValue<ScanResult?>.error(e, st);
       // A failed scan may have written part of its work, so reload to be safe.
@@ -201,6 +231,16 @@ class MediaScanController extends StateNotifier<AsyncValue<ScanResult?>> {
     }
   }
 }
+
+/// Reads the dates stored inside photos (see [ExifDateBackfillService]).
+final exifDateBackfillServiceProvider = Provider<ExifDateBackfillService>((
+  ref,
+) {
+  return ExifDateBackfillService(
+    dao: ref.watch(mediaDaoProvider),
+    reader: ExifDateReader(),
+  );
+});
 
 /// Scan controller used by screens.
 final mediaScanControllerProvider =
@@ -212,6 +252,7 @@ final mediaScanControllerProvider =
             ref.invalidate(mediaPermissionStatusProvider),
         onLibraryChanged: () =>
             ref.read(mediaLibraryVersionProvider.notifier).state++,
+        exifDateBackfill: ref.watch(exifDateBackfillServiceProvider),
       );
     });
 

@@ -60,9 +60,13 @@ class PrivacyAuditCard extends StatelessWidget {
                 ),
                 Text(
                   hasAnySensitive
+                      // Only the kinds found are listed, so an empty slot
+                      // never leaves a double space behind.
                       ? l10n.bodyPrivacyAuditSensitiveDetails(
-                          hasLocation ? l10n.labelPrivacyAuditGps : '',
-                          hasCamera ? l10n.labelPrivacyAuditCamera : '',
+                          <String>[
+                            if (hasLocation) l10n.labelPrivacyAuditGps,
+                            if (hasCamera) l10n.labelPrivacyAuditCamera,
+                          ].join(', '),
                         )
                       : l10n.bodyPrivacyAuditCleanDetails,
                   style: theme.textTheme.bodySmall?.copyWith(

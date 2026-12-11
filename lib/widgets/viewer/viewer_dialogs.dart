@@ -9,33 +9,6 @@ const String compareChoicePick = 'pick';
 // The media viewer's dialogs live here so the screen file stays readable
 // (G41). Each one only asks; the caller does the work.
 
-/// Asks before the viewer moves an item to the trash.
-///
-/// Shown after the delete choice sheet, and only while "Ask before deleting"
-/// is on: the trash can be restored, so the user may turn this question off.
-Future<bool> confirmViewerMoveToTrash(BuildContext context) async {
-  final l10n = AppLocalizations.of(context)!;
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      icon: const Icon(Icons.delete_outline),
-      title: Text(l10n.titleViewerTrashConfirm),
-      content: Text(l10n.bodyViewerTrashConfirm),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: Text(l10n.actionSettingsCancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: Text(l10n.titleBatchActionMoveToTrash),
-        ),
-      ],
-    ),
-  );
-  return confirmed == true;
-}
-
 /// Asks before the viewer deletes an item for good.
 Future<bool> confirmViewerDeletePermanently(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;

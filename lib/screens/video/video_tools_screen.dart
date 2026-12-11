@@ -9,6 +9,7 @@ import 'package:in_sreerajp_imgvidgal/providers/timeline_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/video_tools_providers.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/video/frame_grab_panel.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/video/gif_options_panel.dart';
+import 'package:in_sreerajp_imgvidgal/widgets/video/trim_preview_row.dart';
 import 'package:in_sreerajp_imgvidgal/widgets/video/trim_range_bar.dart';
 import 'package:path/path.dart' as p;
 
@@ -220,6 +221,14 @@ class _VideoToolsBodyState extends ConsumerState<_VideoToolsBody>
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
       children: <Widget>[
+        // The frames at both ends, so the user sees where the cut falls.
+        TrimPreviewRow(
+          path: widget.item.path,
+          uri: widget.item.uri,
+          startMs: range.startMs,
+          endMs: range.endMs,
+        ),
+        const SizedBox(height: 16),
         TrimRangeBar(
           range: range,
           clipDurationMs: duration,

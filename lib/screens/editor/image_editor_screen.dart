@@ -49,6 +49,9 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
   /// Whether [_lastPreview] was drawn without the crop (Crop tool open).
   bool _lastPreviewUncropped = false;
 
+  /// The edit handed to the last save, marked as saved once it succeeds.
+  EditSession? _savingSession;
+
   /// Longest side of the working copy, picked once from the screen so a
   /// rotation does not throw away the decoded photo.
   int? _previewSide;
@@ -84,6 +87,11 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
         }
 
         final item = list[index];
+        // A trashed photo is on its way out; editing it would make a copy
+        // of something the user chose to throw away.
+        if (item.isTrash) {
+          return _MessageScaffold(message: l10n.bodyEditorOpenTrashed);
+        }
         if (!item.isImage) {
           return _MessageScaffold(message: l10n.bodyEditorCannotOpen);
         }
@@ -105,6 +113,8 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
     final notifier = ref.read(editSessionProvider(item.id).notifier);
     final tool = ref.watch(editorActiveToolProvider);
     final saveState = ref.watch(editorSaveControllerProvider);
+    final savedSession = ref.watch(editorSavedSessionProvider(item.id));
+    final hasUnsaved = editorHasUnsavedChanges(session, savedSession);
 
     _listenForSaveResult(item);
 
@@ -132,7 +142,7 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
     );
 
     return PopScope(
-      canPop: !session.isDirty,
+      canPop: !hasUnsaved,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         if (await _confirmDiscard(context)) {
@@ -162,7 +172,9 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
               tooltip: l10n.tooltipEditorResetAll,
             ),
             TextButton(
-              onPressed: session.isDirty && !saveState.isLoading
+              // Off once this exact edit is saved; any new change turns
+              // it back on (and a second copy can then be saved).
+              onPressed: hasUnsaved && !saveState.isLoading
                   ? () => _save(item, session)
                   : null,
               child: Text(l10n.labelEditorSave),
@@ -342,7 +354,12 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
     EditorTool tool,
   ) {
     final notifier = ref.read(editSessionProvider(item.id).notifier);
-    final imageSize = PixelSize(item.width ?? 1, item.height ?? 1);
+    // The upright size: a phone photo is often stored sideways with a
+    // "turn me" flag, and the crop shape must match what the user sees.
+    final imageSize = PixelSize(
+      item.uprightWidth ?? 1,
+      item.uprightHeight ?? 1,
+    );
 
     switch (tool) {
       case EditorTool.crop:
@@ -350,8 +367,9 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
           transform: session.crop,
           onAspectSelected: (preset) =>
               notifier.setAspectPreset(preset, imageSize),
-          onRotateLeft: () => notifier.rotateQuarter(clockwise: false),
-          onRotateRight: () => notifier.rotateQuarter(),
+          onRotateLeft: () =>
+              notifier.rotateQuarter(clockwise: false, imageSize: imageSize),
+          onRotateRight: () => notifier.rotateQuarter(imageSize: imageSize),
           onFlipHorizontal: notifier.toggleFlipHorizontal,
           onFlipVertical: notifier.toggleFlipVertical,
           onStraightenChanged: notifier.setStraighten,
@@ -528,6 +546,7 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
 
   /// Renders at full size and writes the copy.
   Future<void> _save(MediaItem item, EditSession session) async {
+    _savingSession = session;
     final bytes = await ref.read(editorSourceBytesProvider(item).future);
     if (!mounted) return;
 
@@ -564,6 +583,12 @@ class _ImageEditorScreenState extends ConsumerState<ImageEditorScreen> {
         },
         data: (outcome) {
           if (outcome == null) return;
+          // This edit is now in a saved copy, so leaving needs no warning.
+          final saved = _savingSession;
+          if (saved != null) {
+            ref.read(editorSavedSessionProvider(item.id).notifier).state =
+                saved;
+          }
           messenger.showSnackBar(
             SnackBar(
               content: Text(

@@ -135,8 +135,9 @@ A new file over 500 lines needs a split or a row here.
 | 3 | `AppFlavorConfig.initialize()` | Reads `FLUTTER_APP_FLAVOR` (`dev` / `prod`). The logger reads the flavor, so this comes before any log call. |
 | 3a | `_installErrorHandlers()` | `FlutterError.onError` and `PlatformDispatcher.instance.onError` log through `AppLogger`; in release, `ErrorWidget.builder` shows `SafeErrorFallback`. |
 | 4 | `_loadSettings()` | Reads the settings JSON file from the app-support folder **before the first frame**, so the app opens in the right theme and language. Falls back to `AppSettings.defaults` on any error, so start-up never depends on it. |
-| 5 | `runApp(ProviderScope(...))` | Overrides `appSettingsProvider` with the loaded settings. |
-| 6 | Post-frame: `_initMediaIntents()` | Checks for a launch "open with" intent, then listens for new ones, and opens the viewer. |
+| 4a | `PickService.getInitialPickRequest()` | Asks Kotlin whether another app started this one to pick a photo or video. Null on a normal start or any error. |
+| 5 | `runApp(ProviderScope(...))` | Overrides `appSettingsProvider` with the loaded settings, and `pickRequestProvider` with the pick request. |
+| 6 | Post-frame: `_initMediaIntents()` | Checks for a launch "open with" intent, then listens for new ones, and opens the viewer. Skipped while picking. |
 | 7 | Logging init | None needed. `AppLogger` writes through `dart:developer` and has no async set-up. |
 
 **Deferred (lazy) work:**
@@ -364,13 +365,30 @@ The index list lives in `DatabaseHelper`. Update this table when you add one.
   the PIN before showing anything. Vault screens are wrapped in `SecureScreen` (`FLAG_SECURE`)
   and `VaultAutoLockScope`. The "Hide content" setting adds `FLAG_SECURE` to every screen
   through `AppScreenProtection` in `MaterialApp.builder`.
-- **Deep-link support:** no web deep links. The app does accept "open with" intents for images
-  and videos from other apps, and routes them to the viewer.
+- **Deep-link support:** no web deep links. Flutter's own deep linking is turned off in the
+  manifest (`flutter_deeplinking_enabled` = false), so no outside address ever reaches go_router;
+  `appRouter.onException` sends any unknown address to the timeline as a safety net. The app does
+  accept "open with" intents for images and videos from other apps. Only `IntentChannelHandler`
+  (Kotlin) and `MediaIntentController` (Dart) handle them, and they open nothing but the viewer.
+  Kotlin also sends the item's MediaStore id when Android can tell it (a `content://media/...`
+  link, or a file manager link on Android 10+), so the viewer opens the real gallery item and the
+  user can swipe to the photos around it. When the app was started fresh by "open with", back on
+  that viewer returns to the calling app (`openWithLaunchProvider`).
 - **Sharing out:** the viewer and the multi-select bar send items to other apps through
   Android's share sheet. `core/domain/share/share_rules.dart` decides what may be shared and with
   which MIME type; `ShareService.shareMediaUris` calls the Kotlin `shareMediaUris` method on the
   intents channel, which hands out the items' own MediaStore addresses (no copy). See
   `security.md` §10 (Android).
+- **Pick for other apps:** when another app starts Drishya with `ACTION_GET_CONTENT` or
+  `ACTION_PICK`, `pickRequestProvider` holds a `PickRequest` (kind: image / video / any, and
+  whether several items are allowed). The home shell then shows only the timeline, without the tab
+  bar; `timelineItemsProvider` limits the media types to the requested kind; `TimelineScreen`
+  shows `PickAppBar` (title, X to cancel, "Done (n)" when several are allowed) instead of the
+  normal or selection bar, and a tap chooses instead of opening the viewer.
+  `core/domain/pick/pick_rules.dart` decides what may be returned; `PickController`
+  (`providers/pick_providers.dart`) calls `PickService.finishPick` / `cancelPick`, which call the
+  Kotlin methods of the same names on the intents channel. Kotlin sets the result and closes the
+  activity. See `security.md` §10 (Android).
 
 ```text
 / (Home shell: timeline, albums, and the rest of the main tabs)
@@ -502,15 +520,15 @@ service. Channel names live in `AppConstants`.
 |---|---|
 | `mediastore` | Query, insert, update and delete MediaStore rows; `secureDeleteMedia` writes over files before deleting them; `deleteConfirmInfo` says whether Android will show its own delete prompt (Android 11+ with "Manage media" off), so the app shows its own "Delete permanently?" dialog only when Android will not; `openManageMediaSettings` opens Android's "Media management apps" page |
 | `playback` | Screen brightness, media volume and keep-awake for the video player. The phone's media volume backs the volume slider and the right-side drag in both the gallery and the vault player (`mediaVolumeProvider`); mute only silences the clip (`videoMuteProvider`). On the video surface a vertical drag changes brightness (left half) or volume (right half), a double tap skips back (left half) or forward (right half) by 10 seconds, and a sideways swipe is left to the page view so it moves to the next item (`VideoGestureService`) |
-| `imagetools` | Native image encode/decode for conversion |
+| `imagetools` | WEBP encoding for conversion (`encodeWebp`); fast JPEG encoding for the editor's full-size save (`encodeJpeg`, raw RGBA in, JPEG out; Dart then adds the kept EXIF and falls back to its own encoder on any failure); the date inside each photo (`readExifDates`: EXIF `DateTimeOriginal` read from the header through the `content://` link, 0 when there is none — filled in the background after a scan by `ExifDateBackfillService` into `media_items.exif_date_taken`, schema v11, which the timeline sorts by first); and working copies for the code scanner and OCR (`stageImageAsPng`): the picture is opened by its `content://` link, decoded by Android, turned upright, scaled to at most `AppConstants.toolStagingMaxSide` and written as a PNG to `cache/tool_input/`. `ToolImageStager` (`lib/services/media/`) makes the copy and deletes it when the tool is done. Neither tool ever gets the picture's own path: Android 10 will not open another app's photo by path, and Tesseract crashes the app on a file it cannot read |
 | `videotools` | Trim, frame grab and GIF export |
 | `hashtools` | Fast SHA-256 and perceptual hashes |
 | `vault` | Keystore key, AES-256-GCM cipher, shredder, `FLAG_SECURE` |
 | `backup` | PBKDF2 + AES-256-GCM for `.gallerybak` archives |
 | `documents` | Storage Access Framework pickers. Also the one-time folder picker and `writeToFolder` used when a vault item's original folder is gone: the user picks a folder or skips, and a skipped item stays in the vault |
-| `intents` | Incoming "open with" intents, and outgoing intents for the allowed scan schemes only |
+| `intents` | Incoming "open with" intents; outgoing intents for the allowed scan schemes, share and wallpaper; and pick requests (`getInitialPickRequest`, `finishPick`, `cancelPick`) |
 | `app_info` | The app's own version name and build number from `PackageManager` (replaced `package_info_plus`, which pulled in `http`) |
-| `barcode` | ZXing core reads codes from a still file (`decodeImageFile`) or from one camera frame's brightness plane (`decodeLuminance`). Replaced `mobile_scanner` and its ML Kit (G47) |
+| `barcode` | ZXing core reads codes from a still file (`decodeImageFile`, always a `tool_input` working copy) or from one camera frame's brightness plane (`decodeLuminance`). Replaced `mobile_scanner` and its ML Kit (G47) |
 
 Plugins used: `camera` (preview and frames for the pairing QR scan; decoding is ZXing core on the
 app's own `barcode` channel),
@@ -652,7 +670,7 @@ test/
 | Backup contents | Metadata only, not media bytes | Small, fast archive; transfer covers media | A backup alone cannot restore photos |
 | Settings storage | JSON file, plus `shared_preferences` for the language only | One small file, loaded before first frame; the language key is where §8.4 says | Two stores to read at launch |
 | Crypto | Kotlin (Keystore, `javax.crypto`) over a channel | Hardware-backed keys; no Dart crypto package | Platform-specific code |
-| "Ask before deleting" (`confirmDestructiveProvider`) | Controls only the extra question for actions that can be undone: move to trash (viewer, batch), batch new files and move to vault, viewer move to vault, duplicate copies to trash. Batch actions decide through `BatchActionRules.needsConfirmation(askFirst:)` | Hard rule 4: anything that cannot be undone (delete permanently, empty trash, vault delete, shred, discard edits, delete album) always asks, whatever the switch says | On by default, so a trash move takes one more tap |
+| "Ask before deleting" (`confirmDestructiveProvider`) | Controls only the questions for actions that can be undone. For Delete (viewer, batch) the question is the delete choice sheet itself (`BatchActionRules.asksHowToDelete`): on, the sheet shows and picking "Move to trash" is enough; off, Delete moves to the trash at once with Undo. Also batch new files and move to vault, viewer move to vault, duplicate copies to trash (`BatchActionRules.needsConfirmation(askFirst:)`) | Hard rule 4: anything that cannot be undone (delete permanently, empty trash, vault delete, shred, discard edits, delete album) always asks, whatever the switch says | After a trash move the viewer shows the next photo; it closes only when nothing is left |
 
 ---
 

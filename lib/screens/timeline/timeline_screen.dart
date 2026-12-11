@@ -4,7 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:in_sreerajp_imgvidgal/core/routing/app_router.dart';
 import 'package:in_sreerajp_imgvidgal/l10n/generated/app_localizations.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
+import 'package:in_sreerajp_imgvidgal/models/pick/pick_request.dart';
 import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
+import 'package:in_sreerajp_imgvidgal/providers/pick_providers.dart';
+import 'package:in_sreerajp_imgvidgal/widgets/pick/pick_app_bar.dart';
 import 'package:in_sreerajp_imgvidgal/providers/selection_providers.dart';
 import 'package:in_sreerajp_imgvidgal/providers/timeline_providers.dart';
 import 'package:in_sreerajp_imgvidgal/models/media/media_permission_status.dart';
@@ -137,6 +140,11 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   /// The viewer pages through the same list in the same order, so it only
   /// needs the id: it resolves the item and its neighbours itself.
   void _onItemTap(MediaItem item) {
+    final pick = ref.read(pickRequestProvider);
+    if (pick != null) {
+      _onPickTap(item, pick);
+      return;
+    }
     if (ref.read(selectionModeProvider)) {
       ref.read(selectionProvider.notifier).toggle(item.id);
       return;
@@ -144,8 +152,32 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     context.push(mediaViewerPath(item.id));
   }
 
+  /// While picking: one item goes straight back to the other app; when it
+  /// takes several, a tap ticks and "Done" in the bar sends them.
+  Future<void> _onPickTap(MediaItem item, PickRequest pick) async {
+    if (pick.allowMultiple) {
+      _onItemLongPress(item);
+      return;
+    }
+    final sent = await ref.read(pickControllerProvider).finishWith(<MediaItem>[
+      item,
+    ]);
+    if (!sent) _showPickFailed();
+  }
+
+  void _showPickFailed() {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(l10n.errorPickFailed)));
+  }
+
   /// Starts a selection, or adds to one already running.
   void _onItemLongPress(MediaItem item) {
+    final pick = ref.read(pickRequestProvider);
+    // A single pick has no ticks: a tap already sends the item.
+    if (pick != null && !pick.allowMultiple) return;
     final selection = ref.read(selectionProvider.notifier);
 
     // Says so rather than doing nothing, so a long press that has no effect
@@ -186,10 +218,16 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               for (final item in group.items) item.id,
           ];
 
+    final pick = ref.watch(pickRequestProvider);
+
     return Scaffold(
       // While selecting, the ordinary bar is replaced rather than joined, so
       // there is never a moment where two sets of actions are both offered.
-      appBar: selecting
+      // While picking for another app, the pick bar replaces both: no batch
+      // actions, search or menu while that app waits.
+      appBar: pick != null
+          ? PickAppBar(request: pick, onFailed: _showPickFailed)
+          : selecting
           ? SelectionAppBar(visibleIds: visibleIds)
           : AppBar(
               title: Text(l10n.titleApp),
@@ -207,7 +245,9 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                 const HomeOverflowMenu(),
               ],
             ),
-      bottomNavigationBar: selecting ? const BatchActionBar() : null,
+      bottomNavigationBar: selecting && pick == null
+          ? const BatchActionBar()
+          : null,
       body: SafeArea(
         child: permission.when(
           loading: () => const Center(child: CircularProgressIndicator()),

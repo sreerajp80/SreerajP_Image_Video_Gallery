@@ -604,6 +604,12 @@ abstract class AppLocalizations {
   /// **'This photo cannot be edited'**
   String get bodyEditorCannotOpen;
 
+  /// Shown when the editor is opened for an item that is in the trash
+  ///
+  /// In en, this message translates to:
+  /// **'Restore this item from the trash to edit it.'**
+  String get bodyEditorOpenTrashed;
+
   /// Shown when the file is above the editable size limit
   ///
   /// In en, this message translates to:
@@ -2337,6 +2343,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Looks the same'**
   String get labelCleanerKindSimilar;
+
+  /// Warning on a 'Looks the same' duplicate group: the match is a guess
+  ///
+  /// In en, this message translates to:
+  /// **'These may be different pictures. Check each one before deleting.'**
+  String get bodyCleanerSimilarWarning;
 
   /// How many copies are in a group
   ///
@@ -5674,18 +5686,6 @@ abstract class AppLocalizations {
   /// **'Media scanner tools'**
   String get descSettingsDeveloperSubtitle;
 
-  /// Title of the confirmation dialog before moving an item to trash
-  ///
-  /// In en, this message translates to:
-  /// **'Move to trash?'**
-  String get titleViewerTrashConfirm;
-
-  /// Body message of the confirmation dialog before moving an item to trash
-  ///
-  /// In en, this message translates to:
-  /// **'This item will be moved to the trash. You can restore it anytime from the Trash album.'**
-  String get bodyViewerTrashConfirm;
-
   /// Snackbar message shown after moving an item to trash
   ///
   /// In en, this message translates to:
@@ -5908,6 +5908,18 @@ abstract class AppLocalizations {
   /// **'No folders found'**
   String get emptyFolders;
 
+  /// Folder name shown for files at the root of the phone's own storage
+  ///
+  /// In en, this message translates to:
+  /// **'Internal storage'**
+  String get labelFolderInternalStorage;
+
+  /// Folder name shown for files at the root of a memory card
+  ///
+  /// In en, this message translates to:
+  /// **'SD card'**
+  String get labelFolderSdCard;
+
   /// Hint shown below the empty folders message
   ///
   /// In en, this message translates to:
@@ -5953,13 +5965,13 @@ abstract class AppLocalizations {
   /// Tab label for EXIF stripper
   ///
   /// In en, this message translates to:
-  /// **'EXIF Stripper'**
+  /// **'Strip data'**
   String get labelPrivacyTabStripper;
 
   /// Tab label for GPS geofence shifter
   ///
   /// In en, this message translates to:
-  /// **'GPS Geofence Shifter'**
+  /// **'Shift location'**
   String get labelPrivacyTabGeofence;
 
   /// Primary action button to strip metadata and share
@@ -6145,8 +6157,8 @@ abstract class AppLocalizations {
   /// Audit details list
   ///
   /// In en, this message translates to:
-  /// **'Contains {gps} {camera}'**
-  String bodyPrivacyAuditSensitiveDetails(String gps, String camera);
+  /// **'Contains {details}'**
+  String bodyPrivacyAuditSensitiveDetails(String details);
 
   /// Label indicating GPS presence in audit
   ///
@@ -7593,6 +7605,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Videos open with the sound off, so a clip opened by mistake does not play out loud. Tap the speaker button to turn the sound on.'**
   String get descStartVideosMuted;
+
+  /// Timeline title when another app asked the user to choose one or more photos
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a photo'**
+  String get titlePickPhoto;
+
+  /// Timeline title when another app asked the user to choose one or more videos
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a video'**
+  String get titlePickVideo;
+
+  /// Timeline title when another app asked the user to choose photos or videos
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an item'**
+  String get titlePickAny;
+
+  /// Button that sends the ticked items back to the app that asked for them
+  ///
+  /// In en, this message translates to:
+  /// **'Done ({count})'**
+  String labelPickDone(int count);
+
+  /// Tooltip of the X button that closes the pick screen without choosing anything
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get tooltipPickCancel;
+
+  /// Shown when the chosen item could not be handed back to the app that asked for it
+  ///
+  /// In en, this message translates to:
+  /// **'Could not send the item.'**
+  String get errorPickFailed;
 }
 
 class _AppLocalizationsDelegate

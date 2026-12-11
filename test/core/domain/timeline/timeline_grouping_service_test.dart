@@ -1,3 +1,4 @@
+import 'package:in_sreerajp_imgvidgal/core/domain/timeline/grid_column_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/timeline_group.dart';
@@ -59,7 +60,7 @@ void main() {
     test('clamps an out-of-range column count', () {
       final data = service.build([itemAt('a', now)], columnCount: 42, now: now);
 
-      expect(data.columnCount, 5);
+      expect(data.columnCount, GridColumnRules.maxEffectiveColumns);
     });
 
     test('labels today, yesterday, this year, and an earlier year', () {

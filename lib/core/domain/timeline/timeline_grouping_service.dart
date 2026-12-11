@@ -1,3 +1,4 @@
+import 'package:in_sreerajp_imgvidgal/core/domain/timeline/grid_column_rules.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/timeline_group.dart';
 
@@ -37,7 +38,12 @@ class TimelineGroupingService {
     required int columnCount,
     DateTime? now,
   }) {
-    final columns = clampColumns(columnCount);
+    // The effective count can be above the pinch range on a wide screen
+    // (see GridColumnRules), so only the outer limits apply here.
+    final columns = columnCount.clamp(
+      minColumns,
+      GridColumnRules.maxEffectiveColumns,
+    );
     if (items.isEmpty) return TimelineData.empty(columnCount: columns);
 
     final today = dayKey(now ?? DateTime.now());

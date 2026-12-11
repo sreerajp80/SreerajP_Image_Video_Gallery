@@ -187,7 +187,6 @@ void main() {
         BatchAction.watermark,
         BatchAction.exportPdf,
         BatchAction.moveToVault,
-        BatchAction.moveToTrash,
       ]) {
         expect(
           _rules.needsConfirmation(action, askFirst: true),
@@ -195,6 +194,15 @@ void main() {
           reason: action.name,
         );
       }
+    });
+
+    test('a trash move asks only through the delete choice sheet', () {
+      expect(
+        _rules.needsConfirmation(BatchAction.moveToTrash, askFirst: true),
+        isFalse,
+      );
+      expect(_rules.asksHowToDelete(askFirst: true), isTrue);
+      expect(_rules.asksHowToDelete(askFirst: false), isFalse);
     });
 
     test('is false for every action when "Ask before deleting" is off', () {

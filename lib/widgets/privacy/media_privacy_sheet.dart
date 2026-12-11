@@ -40,7 +40,14 @@ class MediaPrivacySheet extends ConsumerStatefulWidget {
     BuildContext context,
     ScrollController scrollController,
   ) {
-    return _MediaPrivacyBody(item: item, scrollController: scrollController);
+    // The sheet gets its own message area. Without it the "saved" message
+    // goes to the screen underneath and is hidden behind this sheet.
+    return ScaffoldMessenger(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: _MediaPrivacyBody(item: item, scrollController: scrollController),
+      ),
+    );
   }
 
   @override
@@ -261,6 +268,9 @@ class _MediaPrivacyBodyState extends ConsumerState<_MediaPrivacyBody>
         // Tabs: Stripper vs Geofence
         TabBar(
           controller: _tabController,
+          // Scrolls rather than cutting a long label in any language.
+          isScrollable: true,
+          tabAlignment: TabAlignment.center,
           labelColor: theme.colorScheme.primary,
           unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
           indicatorColor: theme.colorScheme.primary,

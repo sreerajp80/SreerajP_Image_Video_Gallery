@@ -49,8 +49,15 @@ class MediaItem {
   /// Timestamp when the file was last modified on disk.
   final DateTime dateModified;
 
-  /// Captured date/time from EXIF metadata or MediaStore.
+  /// Captured date/time as Android's MediaStore reports it.
   final DateTime? dateTaken;
+
+  /// The date stored inside the photo (EXIF "DateTimeOriginal"), once it
+  /// has been read; null when not read yet or when the photo has none.
+  ///
+  /// It wins over [dateTaken]: a copy tool can leave Android's date empty or
+  /// set it to the day of the copy, while the photo still knows its date.
+  final DateTime? exifDateTaken;
 
   /// Video duration in milliseconds (null for still images).
   final int? durationMs;
@@ -63,6 +70,19 @@ class MediaItem {
 
   /// Orientation in degrees (0, 90, 180, 270).
   final int orientation;
+
+  /// Whether the stored pixels are turned sideways, so the picture as seen
+  /// is [height] wide and [width] tall.
+  bool get isStoredSideways {
+    final turned = orientation % 360;
+    return turned == 90 || turned == 270 || turned == -90 || turned == -270;
+  }
+
+  /// Width of the picture as it is seen (after the orientation flag).
+  int? get uprightWidth => isStoredSideways ? height : width;
+
+  /// Height of the picture as it is seen (after the orientation flag).
+  int? get uprightHeight => isStoredSideways ? width : height;
 
   /// Whether the user marked this media item as a favorite.
   final bool isFavorite;
@@ -115,6 +135,7 @@ class MediaItem {
     required this.dateAdded,
     required this.dateModified,
     this.dateTaken,
+    this.exifDateTaken,
     this.durationMs,
     this.width,
     this.height,
@@ -133,8 +154,10 @@ class MediaItem {
     this.address,
   });
 
-  /// The effective chronological sort date (dateTaken if available, else dateModified).
-  DateTime get effectiveDate => dateTaken ?? dateModified;
+  /// The date the item is sorted and grouped by: the date inside the photo,
+  /// then Android's date taken, then the file date. The database uses the
+  /// same order (`DatabaseConstants.effectiveDateSql`).
+  DateTime get effectiveDate => exifDateTaken ?? dateTaken ?? dateModified;
 
   /// Whether this media item is a video.
   bool get isVideo => mediaType == MediaType.video;
@@ -158,6 +181,7 @@ class MediaItem {
     DateTime? dateAdded,
     DateTime? dateModified,
     DateTime? dateTaken,
+    DateTime? exifDateTaken,
     int? durationMs,
     int? width,
     int? height,
@@ -186,6 +210,7 @@ class MediaItem {
       dateAdded: dateAdded ?? this.dateAdded,
       dateModified: dateModified ?? this.dateModified,
       dateTaken: dateTaken ?? this.dateTaken,
+      exifDateTaken: exifDateTaken ?? this.exifDateTaken,
       durationMs: durationMs ?? this.durationMs,
       width: width ?? this.width,
       height: height ?? this.height,
@@ -218,6 +243,8 @@ class MediaItem {
       'date_added': dateAdded.millisecondsSinceEpoch,
       'date_modified': dateModified.millisecondsSinceEpoch,
       'date_taken': dateTaken?.millisecondsSinceEpoch,
+      // exif_date_taken is left out on purpose: a scan writes rows through
+      // this map, and must never wipe a date read from inside the photo.
       'duration_ms': durationMs,
       'width': width,
       'height': height,
@@ -284,6 +311,11 @@ class MediaItem {
                 ? DateTime.fromMillisecondsSinceEpoch(map['date_taken'] as int)
                 : DateTime.tryParse(map['date_taken'].toString()))
           : null,
+      // 0 means "read, and there is no date inside"; null "not read yet".
+      exifDateTaken:
+          (map['exif_date_taken'] is int && (map['exif_date_taken'] as int) > 0)
+          ? DateTime.fromMillisecondsSinceEpoch(map['exif_date_taken'] as int)
+          : null,
       durationMs: (map['duration_ms'] ?? map['durationMs']) as int?,
       width: map['width'] as int?,
       height: map['height'] as int?,
@@ -318,6 +350,7 @@ class MediaItem {
           dateAdded == other.dateAdded &&
           dateModified == other.dateModified &&
           dateTaken == other.dateTaken &&
+          exifDateTaken == other.exifDateTaken &&
           durationMs == other.durationMs &&
           width == other.width &&
           height == other.height &&
@@ -356,6 +389,6 @@ class MediaItem {
     isTrash,
     exifData,
     Object.hashAll(tags),
-    Object.hash(userNotes, isOutOfReach),
+    Object.hash(userNotes, isOutOfReach, exifDateTaken),
   );
 }

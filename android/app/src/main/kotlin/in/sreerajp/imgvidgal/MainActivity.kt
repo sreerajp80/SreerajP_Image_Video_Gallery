@@ -40,6 +40,7 @@ class MainActivity : FlutterFragmentActivity() {
             flutterEngine.dartExecutor.binaryMessenger
         )
         imageToolsHandler = ImageToolsChannelHandler(
+            applicationContext,
             flutterEngine.dartExecutor.binaryMessenger
         )
         videoToolsHandler = VideoToolsChannelHandler(

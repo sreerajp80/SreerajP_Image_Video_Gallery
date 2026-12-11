@@ -149,6 +149,24 @@ void main() {
       expect(pixel.g, 0);
     });
 
+    test('a square preset saves a square even if the box was off', () {
+      // After the turn the picture is 40 × 80. The box below would cut
+      // 20 × 80 on its own, so the pipeline has to square it.
+      final result = pipeline.render(
+        requestFor(
+          EditSession.initial('media-1').copyWith(
+            crop: const CropTransform(
+              quarterTurns: 1,
+              aspectPreset: CropAspectPreset.square,
+              rect: NormalizedRect(left: 0.25, top: 0, right: 0.75, bottom: 1),
+            ),
+          ),
+        ),
+      );
+
+      expect(result.width, result.height);
+    });
+
     test('a horizontal mirror moves the red quarter to the right', () {
       final result = pipeline.render(
         requestFor(
@@ -617,6 +635,50 @@ void main() {
       image.setPixelRgb(1, 0, 40, 50, 60);
 
       expect(pipeline.toRgba(image), [10, 20, 30, 255, 40, 50, 60, 255]);
+    });
+  });
+
+  group('pixels for the native JPEG encoder', () {
+    test('a JPEG save can hand back raw pixels instead of a file', () {
+      final result = pipeline.render(
+        RenderRequest(
+          sourceBytes: encodeSource(),
+          sessionJson: EditSession.initial('media-1').toJson(),
+          pixelsForJpeg: true,
+        ),
+      );
+
+      expect(result.isRawRgba, isTrue);
+      expect(result.bytes.length, result.width * result.height * 4);
+    });
+
+    test('a PNG save is always encoded here', () {
+      final result = pipeline.render(
+        RenderRequest(
+          sourceBytes: encodeSource(),
+          sessionJson: EditSession.initial('media-1').toJson(),
+          format: RenderFormat.png,
+          pixelsForJpeg: true,
+        ),
+      );
+
+      expect(result.isRawRgba, isFalse);
+    });
+
+    test('EXIF is written into a JPEG made elsewhere', () {
+      final source = buildQuadrantImage();
+      source.exif.imageIfd['Make'] = img.IfdValueAscii('TestCam');
+      final jpeg = img.encodeJpg(buildQuadrantImage());
+
+      final withExif = pipeline.addExifToJpeg(jpeg, source.exif);
+
+      final decoded = img.decodeJpgExif(withExif);
+      expect(decoded?.imageIfd['Make']?.toString(), contains('TestCam'));
+    });
+
+    test('no EXIF leaves the JPEG as it was', () {
+      final jpeg = img.encodeJpg(buildQuadrantImage());
+      expect(pipeline.addExifToJpeg(jpeg, null), same(jpeg));
     });
   });
 }

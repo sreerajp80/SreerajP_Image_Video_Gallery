@@ -47,6 +47,24 @@ void main() {
       expect(data.isVideo, isTrue);
     });
 
+    test('reads a plain MediaStore id', () {
+      final data = MediaIntentData.fromMap(const <String, dynamic>{
+        'uri': 'content://com.android.externalstorage.documents/document/x',
+        'mediaStoreId': '1234',
+      });
+      expect(data.mediaStoreId, '1234');
+    });
+
+    test('drops a MediaStore id that is not a plain positive number', () {
+      for (final bad in <Object?>[null, '', '0', '-1', '12a', "1' OR 1=1"]) {
+        final data = MediaIntentData.fromMap(<String, dynamic>{
+          'uri': 'content://x/y',
+          'mediaStoreId': bad,
+        });
+        expect(data.mediaStoreId, isNull, reason: 'value: $bad');
+      }
+    });
+
     test('handles empty map with safe defaults', () {
       final data = MediaIntentData.fromMap(const <String, dynamic>{});
       expect(data.uri, isEmpty);
@@ -198,6 +216,52 @@ void main() {
         expect(resolved.id, 'item_path_1');
       },
     );
+
+    test(
+      'resolveMediaItem opens the gallery item for a file manager link',
+      () async {
+        final existingItem = MediaItem(
+          id: '555',
+          path: '/storage/emulated/0/DCIM/fm.jpg',
+          uri: 'content://media/external/images/media/555',
+          displayName: 'fm.jpg',
+          mediaType: MediaType.image,
+          mimeType: 'image/jpeg',
+          size: 7000,
+          dateAdded: DateTime.now(),
+          dateModified: DateTime.now(),
+        );
+        await mediaDao.insertMediaItem(existingItem);
+
+        const data = MediaIntentData(
+          uri:
+              'content://com.android.externalstorage.documents/document/primary%3ADCIM%2Ffm.jpg',
+          mimeType: 'image/jpeg',
+          displayName: 'fm.jpg',
+          size: 7000,
+          isVideo: false,
+          mediaStoreId: '555',
+        );
+
+        final resolved = await service.resolveMediaItem(data, repository);
+        expect(resolved.id, '555');
+      },
+    );
+
+    test('resolveMediaItem falls back when the id is not indexed', () async {
+      const data = MediaIntentData(
+        uri: 'content://com.android.externalstorage.documents/document/z',
+        mimeType: 'video/mp4',
+        displayName: 'clip.mp4',
+        size: 100,
+        isVideo: true,
+        mediaStoreId: '999999',
+      );
+
+      final resolved = await service.resolveMediaItem(data, repository);
+      expect(resolved.id.startsWith('ext_'), isTrue);
+      expect(resolved.isVideo, isTrue);
+    });
 
     test('resolveMediaItem builds safe transient item if not in DB', () async {
       const data = MediaIntentData(

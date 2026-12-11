@@ -234,12 +234,34 @@ void main() {
 
     await tester.tap(find.widgetWithText(InkWell, 'Delete'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('delete_choice_trash')));
-    await tester.pumpAndSettle();
+    // The choice sheet shows only while "Ask before deleting" is on.
+    if (askFirst) {
+      await tester.tap(
+        find.byKey(const ValueKey<String>('delete_choice_trash')),
+      );
+      await tester.pumpAndSettle();
+    }
     return restored;
   }
 
-  testWidgets('"Ask before deleting" on: a trash move asks once more', (
+  testWidgets(
+    '"Ask before deleting" on: the choice sheet is the only question',
+    (tester) async {
+      await runTrash(
+        tester,
+        const BatchOutcome(
+          action: BatchAction.moveToTrash,
+          succeededIds: <String>['photo1'],
+        ),
+        askFirst: true,
+      );
+
+      expect(find.text('Are you sure?'), findsNothing);
+      expect(find.text('1 item moved to trash'), findsOneWidget);
+    },
+  );
+
+  testWidgets('"Ask before deleting" off: Delete skips the choice sheet', (
     tester,
   ) async {
     await runTrash(
@@ -248,33 +270,12 @@ void main() {
         action: BatchAction.moveToTrash,
         succeededIds: <String>['photo1'],
       ),
-      askFirst: true,
     );
 
-    expect(find.text('Are you sure?'), findsOneWidget);
-    expect(find.text('1 item moved to trash'), findsNothing);
-
-    // Cancel: nothing runs.
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.text('Are you sure?'), findsNothing);
-    expect(find.text('1 item moved to trash'), findsNothing);
-  });
-
-  testWidgets('"Ask before deleting" on: Continue moves to the trash', (
-    tester,
-  ) async {
-    await runTrash(
-      tester,
-      const BatchOutcome(
-        action: BatchAction.moveToTrash,
-        succeededIds: <String>['photo1'],
-      ),
-      askFirst: true,
+    expect(
+      find.byKey(const ValueKey<String>('delete_choice_trash')),
+      findsNothing,
     );
-
-    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
-    await tester.pumpAndSettle();
     expect(find.text('1 item moved to trash'), findsOneWidget);
   });
 

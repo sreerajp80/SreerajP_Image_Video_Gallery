@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/timeline/grid_column_rules.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:in_sreerajp_imgvidgal/core/routing/app_router.dart';
@@ -119,14 +120,20 @@ class FoldersTab extends ConsumerWidget {
                       // Few folders still need to take a drag for refresh.
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.all(12),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            mainAxisSpacing: 4,
-                            crossAxisSpacing: 4,
-                            // Card aspect ratio: square cover + two lines of text.
-                            childAspectRatio: 0.78,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        // Two upright, more on a wide screen.
+                        crossAxisCount: GridColumnRules.effective(
+                          2,
+                          GridColumnRules.widthFactor(
+                            MediaQuery.sizeOf(context).width,
+                            MediaQuery.sizeOf(context).height,
                           ),
+                        ),
+                        mainAxisSpacing: 4,
+                        crossAxisSpacing: 4,
+                        // Card aspect ratio: square cover + two lines of text.
+                        childAspectRatio: 0.78,
+                      ),
                       itemCount: list.length,
                       itemBuilder: (context, index) {
                         final folder = list[index];

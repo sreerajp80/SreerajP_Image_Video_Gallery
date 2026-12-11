@@ -114,6 +114,7 @@
   "@bodyEditorCannotOpen": {
     "description": "Shown when the file cannot be decoded or is too large"
   },
+  "bodyEditorOpenTrashed": "ഇത് എഡിറ്റ് ചെയ്യാൻ ആദ്യം ട്രാഷിൽ നിന്ന് പുനഃസ്ഥാപിക്കുക.",
   "bodyEditorTooLarge": "ഈ ചിത്രം ഈ ഉപകരണത്തിൽ എഡിറ്റ് ചെയ്യാൻ വളരെ വലുതാണ്",
   "@bodyEditorTooLarge": {
     "description": "Shown when the file is above the editable size limit"
@@ -1347,6 +1348,7 @@
   "@labelCleanerKindSimilar": {
     "description": "Badge for a visually similar group"
   },
+  "bodyCleanerSimilarWarning": "ഇവ വ്യത്യസ്ത ചിത്രങ്ങളാകാം. ഇല്ലാതാക്കുന്നതിന് മുമ്പ് ഓരോന്നും പരിശോധിക്കുക.",
   "bodyCleanerMemberCount": "{count} പകർപ്പുകൾ",
   "@bodyCleanerMemberCount": {
     "description": "How many copies are in a group",
@@ -3743,14 +3745,6 @@
   "@descSettingsDeveloperSubtitle": {
     "description": "Subtitle for the developer card on the settings hub"
   },
-  "titleViewerTrashConfirm": "ട്രാഷിലേക്ക് മാറ്റണോ?",
-  "@titleViewerTrashConfirm": {
-    "description": "Title of the confirmation dialog before moving an item to trash"
-  },
-  "bodyViewerTrashConfirm": "ഈ ഇനം ട്രാഷിലേക്ക് മാറ്റപ്പെടും. ട്രാഷ് ആൽബത്തിൽ നിന്ന് ഇത് എപ്പോൾ വേണമെങ്കിലും പുനഃസ്ഥാപിക്കാം.",
-  "@bodyViewerTrashConfirm": {
-    "description": "Body message of the confirmation dialog before moving an item to trash"
-  },
   "bodyViewerTrashSuccess": "ട്രാഷിലേക്ക് മാറ്റി",
   "@bodyViewerTrashSuccess": {
     "description": "Snackbar message shown after moving an item to trash"
@@ -3791,7 +3785,7 @@
   "bodyPrivacyCard": "ഫോട്ടോ പങ്കിടുന്നതിന് മുമ്പ് കൃത്യമായ GPS ലൊക്കേഷൻ, ക്യാമറ സീരിയൽ നമ്പറുകൾ എന്നിവ നീക്കം ചെയ്ത് സ്വകാര്യത സംരക്ഷിക്കുക.",
   "bodyPrivacyOpenScrubber": "സ്വകാര്യതാ ക്രമീകരണങ്ങൾ തുറക്കുക",
   "labelPrivacyTabStripper": "EXIF നീക്കം ചെയ്യൽ",
-  "labelPrivacyTabGeofence": "GPS ജിയോഫെൻസ് ഷിഫ്റ്റർ",
+  "labelPrivacyTabGeofence": "സ്ഥാനം മാറ്റൽ",
   "actionPrivacyStripAndShare": "ഒറ്റ ടാപ്പിൽ നീക്കം ചെയ്ത് പങ്കിടുക",
   "actionPrivacySaveSanitized": "നീക്കം ചെയ്ത കോപ്പി ഗാലറിയിൽ സൂക്ഷിക്കുക",
   "titlePrivacyGranular": "തിരഞ്ഞെടുത്ത മെറ്റാഡാറ്റ നീക്കം ചെയ്യൽ",
@@ -3822,7 +3816,7 @@
   "bodyGeofenceNoCoordinates": "ഈ ഫോട്ടോയിൽ മാറ്റാൻ തക്ക GPS വിവരങ്ങൾ അടങ്ങിയിട്ടില്ല.",
   "bodyPrivacyAuditSensitiveDetected": "സ്വകാര്യ വിവരങ്ങൾ കണ്ടെത്തി",
   "bodyPrivacyAuditClean": "സെൻസിറ്റീവ് വിവരങ്ങൾ ഒന്നുമില്ല",
-  "bodyPrivacyAuditSensitiveDetails": "അടങ്ങിയിരിക്കുന്നത്: {gps} {camera}",
+  "bodyPrivacyAuditSensitiveDetails": "അടങ്ങിയിരിക്കുന്നത്: {details}",
   "labelPrivacyAuditGps": "GPS ലൊക്കേഷൻ",
   "labelPrivacyAuditCamera": "ഡിവൈസ് വിവരങ്ങൾ",
   "bodyPrivacyAuditCleanDetails": "ഈ ഫയലിൽ ലൊക്കേഷനോ സീരിയൽ നമ്പറോ അടങ്ങിയിട്ടില്ല.",
@@ -3868,7 +3862,7 @@
   "madeWithLove": "സ്നേഹത്തോടെ {heart} ഇന്ത്യയിൽ നിന്ന്",
   "madeWithLoveA11y": "സ്നേഹത്തോടെ ഇന്ത്യയിൽ നിന്ന്",
   "tabTimeline": "ടൈംലൈൻ",
-  "tabFolders": "ഫോൾഡറുകൾ",
+  "tabFolders": "ഫോൾഡർ",
   "tabAlbums": "ആൽബങ്ങൾ",
   "tabMemories": "ഓർമ്മകൾ",
   "titleMemories": "ഓർമ്മകൾ",
@@ -3877,6 +3871,8 @@
   "labelMemoryDateRange": "{start} – {end}",
   "titleFolders": "ഫോൾഡറുകൾ",
   "emptyFolders": "ഫോൾഡറുകളൊന്നും കണ്ടെത്തിയില്ല",
+  "labelFolderInternalStorage": "ആന്തരിക സംഭരണം",
+  "labelFolderSdCard": "SD കാർഡ്",
   "bodyFoldersEmpty": "ഉപകരണത്തിലെ ചിത്രങ്ങളും വീഡിയോകളും തിരയാൻ താഴേക്ക് വലിക്കുക.",
   "titleLanguageSanskrit": "संस्कृतम्",
   "bodyUnitBytes": "{value} B",
@@ -4074,5 +4070,11 @@
   "tooltipUnmute": "ശബ്ദം ഓണാക്കുക",
   "tooltipVolume": "ശബ്ദനില",
   "labelStartVideosMuted": "വീഡിയോ ശബ്ദമില്ലാതെ തുടങ്ങുക",
-  "descStartVideosMuted": "വീഡിയോകൾ ശബ്ദമില്ലാതെ തുറക്കും, അതിനാൽ അബദ്ധത്തിൽ തുറന്ന വീഡിയോ ഉറക്കെ പ്ലേ ആകില്ല. ശബ്ദം ഓണാക്കാൻ സ്പീക്കർ ബട്ടൺ തൊടുക."
+  "descStartVideosMuted": "വീഡിയോകൾ ശബ്ദമില്ലാതെ തുറക്കും, അതിനാൽ അബദ്ധത്തിൽ തുറന്ന വീഡിയോ ഉറക്കെ പ്ലേ ആകില്ല. ശബ്ദം ഓണാക്കാൻ സ്പീക്കർ ബട്ടൺ തൊടുക.",
+  "titlePickPhoto": "ഫോട്ടോ തിരഞ്ഞെടുക്കുക",
+  "titlePickVideo": "വീഡിയോ തിരഞ്ഞെടുക്കുക",
+  "titlePickAny": "ഒരു ഇനം തിരഞ്ഞെടുക്കുക",
+  "labelPickDone": "പൂർത്തിയായി ({count})",
+  "tooltipPickCancel": "റദ്ദാക്കുക",
+  "errorPickFailed": "ഇനം അയയ്ക്കാനായില്ല."
 }

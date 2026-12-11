@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/models/editor/crop_transform.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/edit_session.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/filter_preset.dart';
 import 'package:in_sreerajp_imgvidgal/models/editor/tone_adjustments.dart';
@@ -67,6 +68,11 @@ class RenderRequest {
   /// The photo's capture date, used by the timestamp watermark.
   final DateTime? captureDate;
 
+  /// For a JPEG: hand back raw RGBA pixels and the EXIF to keep, instead of
+  /// encoding here. Android's own JPEG encoder is many times faster than
+  /// the Dart one, so the save asks for this and encodes natively.
+  final bool pixelsForJpeg;
+
   const RenderRequest({
     required this.sourceBytes,
     required this.sessionJson,
@@ -75,22 +81,34 @@ class RenderRequest {
     this.quality = AppConstants.editorJpegQuality,
     this.logoBytes,
     this.captureDate,
+    this.pixelsForJpeg = false,
   });
 }
 
 /// What a render produced.
 @immutable
 class RenderResult {
-  /// The finished image, encoded and ready to write.
+  /// The finished image, encoded and ready to write; or, when [isRawRgba],
+  /// straight RGBA pixels, four bytes each, row by row.
   final Uint8List bytes;
 
   final int width;
   final int height;
 
+  /// Whether [bytes] are raw pixels still to be encoded.
+  final bool isRawRgba;
+
+  /// The EXIF to write into the JPEG made from raw pixels: the original's
+  /// data with its small preview picture removed. Null when there is none
+  /// or when [bytes] are already encoded.
+  final img.ExifData? exif;
+
   const RenderResult({
     required this.bytes,
     required this.width,
     required this.height,
+    this.isRawRgba = false,
+    this.exif,
   });
 }
 
@@ -235,11 +253,38 @@ class ImageRenderPipeline {
       image = _fitWithin(image, maxSide);
     }
 
+    if (request.pixelsForJpeg && request.format == RenderFormat.jpeg) {
+      removeEmbeddedThumbnail(image);
+      final exif = image.exif;
+      return RenderResult(
+        bytes: toRgba(image),
+        width: image.width,
+        height: image.height,
+        isRawRgba: true,
+        exif: exif.isEmpty ? null : exif,
+      );
+    }
+
     return RenderResult(
       bytes: encode(image, request.format, request.quality),
       width: image.width,
       height: image.height,
     );
+  }
+
+  /// Writes [exif] into an already encoded [jpeg], or returns [jpeg] as it
+  /// is when there is nothing to write or the writing fails.
+  ///
+  /// A copy without its date or camera details is still a good copy, so a
+  /// failure here never fails the save.
+  Uint8List addExifToJpeg(Uint8List jpeg, img.ExifData? exif) {
+    if (exif == null || exif.isEmpty) return jpeg;
+    try {
+      return img.injectJpgExif(jpeg, exif) ?? jpeg;
+    } catch (_) {
+      // Safe to ignore: the picture itself is fine without the metadata.
+      return jpeg;
+    }
   }
 
   /// Runs every stage of [session] on an already decoded [image].
@@ -373,11 +418,21 @@ class ImageRenderPipeline {
 
     // 4. The crop box the user dragged, applied last so it is in the same
     //    coordinates the editor was showing.
-    if (!transform.rect.isFull) {
-      final rect = _cropService.toPixelRect(
-        transform.rect,
-        PixelSize(result.width, result.height),
+    //    A chosen shape (e.g. "Square") is checked again against the real
+    //    pixel size here, so the saved file always matches the chip even if
+    //    the size the screen worked with was off.
+    final size = PixelSize(result.width, result.height);
+    var cropRect = transform.rect;
+    if (transform.aspectPreset != CropAspectPreset.free &&
+        transform.aspectPreset != CropAspectPreset.original) {
+      cropRect = _cropService.applyAspectRatio(
+        cropRect,
+        _cropService.ratioFor(transform.aspectPreset, size),
+        size,
       );
+    }
+    if (!cropRect.isFull) {
+      final rect = _cropService.toPixelRect(cropRect, size);
       result = _safeCrop(result, rect);
     }
 

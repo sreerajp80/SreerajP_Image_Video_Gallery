@@ -7,12 +7,14 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -66,6 +68,9 @@ class IntentChannelHandler(
             "shareFile" -> shareFile(call, result)
             "shareMediaUris" -> shareMediaUris(call, result)
             "setAsWallpaper" -> setAsWallpaper(call, result)
+            "getInitialPickRequest" -> getInitialPickRequest(result)
+            "finishPick" -> finishPick(call, result)
+            "cancelPick" -> cancelPick(result)
             else -> result.notImplemented()
         }
     }
@@ -459,6 +464,140 @@ class IntentChannelHandler(
         }
     }
 
+    /** Whether the app was started by another app to pick photos or videos. */
+    private fun isPickLaunch(): Boolean {
+        val action = activity.intent?.action
+        return action == Intent.ACTION_GET_CONTENT || action == Intent.ACTION_PICK
+    }
+
+    /**
+     * Says whether the app was opened to pick for another app, and what for.
+     *
+     * Returns `{ kind: "image" | "video" | "any", allowMultiple }`, or null
+     * for a normal start. Read on every call: unlike "Open with", the pick
+     * request is the whole reason this activity exists, so it never changes.
+     */
+    private fun getInitialPickRequest(result: MethodChannel.Result) {
+        val intent = activity.intent
+        if (intent == null || !isPickLaunch()) {
+            result.success(null)
+            return
+        }
+
+        val types = mutableListOf<String>()
+        intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.let { types.addAll(it) }
+        if (types.isEmpty()) intent.type?.let { types.add(it) }
+        if (types.isEmpty()) {
+            // An older app picks with a MediaStore folder address instead of
+            // a type, for example content://media/external/images/media.
+            intent.data?.let { uri ->
+                val segments = uri.pathSegments
+                when {
+                    "images" in segments -> types.add("image/*")
+                    "video" in segments -> types.add("video/*")
+                }
+            }
+        }
+
+        val lower = types.map { it.lowercase() }
+        val kind = when {
+            lower.isEmpty() -> "any"
+            lower.all { it.startsWith("image/") || it == CURSOR_DIR_IMAGE } -> "image"
+            lower.all { it.startsWith("video/") || it == CURSOR_DIR_VIDEO } -> "video"
+            else -> "any"
+        }
+
+        result.success(
+            mapOf(
+                "kind" to kind,
+                "allowMultiple" to intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+            )
+        )
+    }
+
+    /**
+     * Hands the chosen items back to the app that asked, and closes.
+     *
+     * Only a single photo or video MediaStore row address is accepted
+     * (`content://media/<volume>/<images|video>/media/<id>`). Dart checks
+     * this too (`canPickItem`); this second check means a bug there can never
+     * hand out the app's own private files, a whole collection, or a
+     * non-media file. The grant is read-only and not persistable: the other
+     * app can read exactly these items, for as long as Android allows.
+     */
+    private fun finishPick(call: MethodCall, result: MethodChannel.Result) {
+        if (!isPickLaunch()) {
+            result.error("not_picking", "The app was not opened to pick", null)
+            return
+        }
+        val raw = call.argument<List<String>>("uris")
+        if (raw.isNullOrEmpty()) {
+            result.error("bad_uri", "Nothing was chosen", null)
+            return
+        }
+        val allowMultiple = activity.intent
+            ?.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false) ?: false
+        if (raw.size > 1 && !allowMultiple) {
+            result.error("too_many", "Only one item may be chosen", null)
+            return
+        }
+        if (raw.size > MAX_SHARE_ITEMS) {
+            result.error("too_many", "Too many items chosen", null)
+            return
+        }
+
+        val uris = ArrayList<Uri>(raw.size)
+        for (value in raw) {
+            val uri = try {
+                Uri.parse(value)
+            } catch (e: Exception) {
+                null
+            }
+            if (uri == null || !isPickableMediaUri(uri)) {
+                result.error("bad_uri", "Only gallery photos and videos can be chosen", null)
+                return
+            }
+            uris.add(uri)
+        }
+
+        val mimeTypes = call.argument<List<String>>("mimeTypes").orEmpty()
+        val clip = ClipData.newRawUri("", uris.first()).apply {
+            for (index in 1 until uris.size) addItem(ClipData.Item(uris[index]))
+        }
+        val reply = Intent().apply {
+            val firstType = mimeTypes.firstOrNull()?.takeIf { it.contains('/') }
+            if (uris.size == 1 && firstType != null) {
+                setDataAndType(uris.first(), firstType)
+            } else {
+                data = uris.first()
+            }
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        result.success(true)
+        activity.setResult(Activity.RESULT_OK, reply)
+        activity.finish()
+    }
+
+    /** Tells the app that asked that nothing was chosen, and closes. */
+    private fun cancelPick(result: MethodChannel.Result) {
+        if (!isPickLaunch()) {
+            result.error("not_picking", "The app was not opened to pick", null)
+            return
+        }
+        result.success(true)
+        activity.setResult(Activity.RESULT_CANCELED)
+        activity.finish()
+    }
+
+    /** `content://media/<volume>/<images|video>/media/<id>` and nothing else. */
+    private fun isPickableMediaUri(uri: Uri): Boolean {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return false
+        if (mediaStoreIdOf(uri) == null) return false
+        return uri.pathSegments[1] in PICKABLE_COLLECTIONS
+    }
+
     /**
      * Extracts safe URI, MIME type, and display name from an ACTION_VIEW intent.
      */
@@ -512,8 +651,54 @@ class IntentChannelHandler(
             "mimeType" to resolvedMime,
             "displayName" to displayName,
             "size" to (size ?: 0L),
-            "isVideo" to isVideo
+            "isVideo" to isVideo,
+            "mediaStoreId" to findMediaStoreId(uri)
         )
+    }
+
+    /**
+     * Finds the gallery's own MediaStore id for an "open with" link, or null.
+     *
+     * The gallery database keys every item by its MediaStore `_ID`. With that
+     * id the viewer can open the item inside the timeline, so the user can
+     * swipe to the photos around it, instead of seeing one lonely copy.
+     *
+     * The id is only a lookup key in the app's own database. It is never used
+     * to open a file, so a wrong id can at worst show nothing extra.
+     */
+    private fun findMediaStoreId(uri: Uri): String? {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        mediaStoreIdOf(uri)?.let { return it }
+
+        // A file manager link (Storage Access Framework). Android 10+ can
+        // tell which MediaStore row it is; older versions cannot.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            if (!DocumentsContract.isDocumentUri(activity, uri)) return null
+            MediaStore.getMediaUri(activity, uri)?.let { mediaStoreIdOf(it) }
+        } catch (_: Exception) {
+            // Not a MediaStore file, or Android refused to say. The viewer
+            // then shows the file on its own, as before.
+            null
+        }
+    }
+
+    /**
+     * Reads the id from a `content://media/<volume>/<images|video|file>/media/<id>`
+     * address. The shape is checked on purpose: the photo picker's
+     * `content://media/picker/...` links end in a number too, but it is not
+     * a MediaStore id.
+     */
+    private fun mediaStoreIdOf(uri: Uri): String? {
+        if (uri.authority != MediaStore.AUTHORITY) return null
+        val segments = uri.pathSegments
+        if (segments.size != 4) return null
+        if (segments[1] !in MEDIA_COLLECTIONS || segments[2] != "media") return null
+        return try {
+            ContentUris.parseId(uri).takeIf { it > 0 }?.toString()
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private companion object {
@@ -530,6 +715,16 @@ class IntentChannelHandler(
          * `AppConstants.batchMaxSelectionSize` on the Dart side.
          */
         const val MAX_SHARE_ITEMS = 500
+
+        /** MediaStore collections whose rows the gallery indexes. */
+        val MEDIA_COLLECTIONS = setOf("images", "video", "file")
+
+        /** Collections a pick may return. "file" rows can be any file. */
+        val PICKABLE_COLLECTIONS = setOf("images", "video")
+
+        /** Types older apps use when they pick with a MediaStore folder. */
+        const val CURSOR_DIR_IMAGE = "vnd.android.cursor.dir/image"
+        const val CURSOR_DIR_VIDEO = "vnd.android.cursor.dir/video"
 
         /** What Flutter receives for a link that IncomingUriRules refused. */
         val REFUSED_INTENT: Map<String, Any?> = mapOf("refused" to true)

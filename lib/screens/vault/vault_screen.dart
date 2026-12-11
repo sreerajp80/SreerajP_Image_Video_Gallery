@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/timeline/grid_column_rules.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:in_sreerajp_imgvidgal/core/routing/app_router.dart';
@@ -261,10 +262,16 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
   }
 
   Widget _buildGrid(List<VaultItem> list) {
+    // Three columns upright, more on a wide screen.
+    final size = MediaQuery.sizeOf(context);
+    final columns = GridColumnRules.effective(
+      3,
+      GridColumnRules.widthFactor(size.width, size.height),
+    );
     return GridView.builder(
       padding: const EdgeInsets.all(2),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
         crossAxisSpacing: 2,
         mainAxisSpacing: 2,
       ),

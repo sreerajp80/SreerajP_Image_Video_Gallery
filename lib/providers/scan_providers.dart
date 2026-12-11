@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/scan/scan_action.dart';
 import 'package:in_sreerajp_imgvidgal/models/scan/scanned_code.dart';
 import 'package:in_sreerajp_imgvidgal/models/scan/wifi_credentials.dart';
+import 'package:in_sreerajp_imgvidgal/providers/media_providers.dart';
 import 'package:in_sreerajp_imgvidgal/services/scan/barcode_channel.dart';
 import 'package:in_sreerajp_imgvidgal/services/scan/barcode_payload_parser.dart';
 import 'package:in_sreerajp_imgvidgal/services/scan/image_scan_service.dart';
@@ -47,13 +49,25 @@ class ImageScanController extends StateNotifier<AsyncValue<ImageScanOutcome?>> {
 
   ImageScanController(this._ref) : super(const AsyncValue.data(null));
 
-  /// Scans the picture at [path].
-  Future<void> scan(String path) async {
+  /// Scans the picture [item].
+  ///
+  /// The reader works on a working copy, never on the picture's own path:
+  /// Android 10 refuses to open another app's photo by path. The copy is
+  /// deleted as soon as the scan is done.
+  Future<void> scan(MediaItem? item) async {
     state = const AsyncValue.loading();
 
-    // The service never throws: a failure comes back as an outcome, so the
-    // screen can tell "no codes here" apart from "the reader would not run".
-    final outcome = await _ref.read(imageScanServiceProvider).scanFile(path);
+    // Neither the stager nor the service throws: a failure comes back as an
+    // outcome, so the screen can tell "no codes here" apart from "the reader
+    // would not run".
+    final outcome = await _ref
+        .read(toolImageStagerProvider)
+        .useCopy<ImageScanOutcome>(
+          item,
+          run: (path) => _ref.read(imageScanServiceProvider).scanFile(path),
+          onUnavailable: () => const ImageScanOutcome.failed(),
+        );
+    if (!mounted) return;
     state = AsyncValue.data(outcome);
   }
 

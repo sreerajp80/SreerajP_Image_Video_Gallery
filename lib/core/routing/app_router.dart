@@ -220,8 +220,22 @@ const String kRoutePdfImages = '/pdf-images';
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
+/// Sends any address that matches no route to the timeline.
+///
+/// This replaces go_router's built-in "Page Not Found" page, which is English
+/// only and has no way back. It is a safety net: Flutter's deep linking is off
+/// in the manifest, so no outside address should reach the router at all.
+void goHomeOnUnknownRoute(
+  BuildContext context,
+  GoRouterState state,
+  GoRouter router,
+) {
+  router.go(kRouteTimeline);
+}
+
 final GoRouter appRouter = GoRouter(
   initialLocation: kRouteTimeline,
+  onException: goHomeOnUnknownRoute,
   routes: <RouteBase>[
     GoRoute(
       path: kRouteTimeline,

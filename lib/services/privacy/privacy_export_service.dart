@@ -2,7 +2,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:in_sreerajp_imgvidgal/core/constants/app_constants.dart';
+import 'package:in_sreerajp_imgvidgal/core/domain/vault/restore_target_rules.dart';
 import 'package:in_sreerajp_imgvidgal/core/logging/app_logger.dart';
+import 'package:in_sreerajp_imgvidgal/core/storage/atomic_saver.dart';
 import 'package:in_sreerajp_imgvidgal/models/media_item.dart';
 import 'package:in_sreerajp_imgvidgal/models/privacy/gps_fuzz_result.dart';
 import 'package:in_sreerajp_imgvidgal/models/privacy/privacy_scrub_options.dart';
@@ -23,8 +25,10 @@ typedef OriginalBytesReader = Future<Uint8List?> Function(MediaItem item);
 ///
 /// Two kinds of clean copy exist: one with chosen EXIF fields removed, and
 /// one with the GPS position moved by a few kilometres. The original file is
-/// only ever read. A saved copy is written to a temporary file, handed to
-/// MediaStore, and the temporary file is then removed.
+/// only ever read. A saved copy goes next to the original, like the Editor's
+/// and Convert's copies: it is written to a temporary file, handed to
+/// MediaStore for the original's folder, and the temporary file is then
+/// removed. On Android 9 and older the copy is written there directly.
 class PrivacyExportService {
   final OriginalBytesReader _readOriginal;
   final MediaStoreChannel _channel;
@@ -34,6 +38,9 @@ class PrivacyExportService {
   final Future<Directory> Function() _tempDirectory;
   final DateTime Function() _now;
 
+  /// Writes a file directly (Android 9 and older). Replaceable in tests.
+  final Future<void> Function(String path, Uint8List bytes) _writeFile;
+
   PrivacyExportService({
     required OriginalBytesReader readOriginal,
     required MediaStoreChannel channel,
@@ -42,13 +49,19 @@ class PrivacyExportService {
     required GpsGeofenceService geofence,
     required Future<Directory> Function() tempDirectory,
     DateTime Function()? now,
+    Future<void> Function(String path, Uint8List bytes)? writeFile,
   }) : _readOriginal = readOriginal,
        _channel = channel,
        _share = share,
        _scrubber = scrubber,
        _geofence = geofence,
        _tempDirectory = tempDirectory,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _writeFile = writeFile ?? _atomicWrite;
+
+  static Future<void> _atomicWrite(String path, Uint8List bytes) async {
+    await AtomicSaver.writeBytes(path, bytes);
+  }
 
   /// Shares a copy with the fields in [options] removed.
   Future<PrivacyExportResult> shareScrubbed(
@@ -119,6 +132,17 @@ class PrivacyExportService {
     }
   }
 
+  /// The MediaStore folder a copy of [sourcePath] goes into: the
+  /// original's own folder (e.g. `DCIM/Camera`), or the Editor's fallback
+  /// folder when that one cannot take photos (e.g. `Download`).
+  static String targetFolderFor(String sourcePath) {
+    return RestoreTargetRules.relativePathFor(
+      sourcePath,
+      isVideo: false,
+      fallback: AppConstants.editorFallbackDirectory,
+    );
+  }
+
   Future<PrivacyExportResult> _shareBytes(
     MediaItem item,
     Uint8List bytes,
@@ -144,13 +168,17 @@ class PrivacyExportService {
     final tempFile = File(p.join(directory.path, name));
     try {
       await tempFile.writeAsBytes(bytes, flush: true);
-      await _channel.publishFile(
+      final published = await _channel.publishFileTo(
         sourcePath: tempFile.path,
         displayName: name,
         mimeType: item.mimeType,
-        isVideo: false,
-        relativeDir: AppConstants.privacyExportDirectoryName,
+        relativePath: targetFolderFor(item.path),
       );
+      if (published == null) {
+        // Android 9 and older: shared folders still take a plain write.
+        // Android paths always use '/', whatever machine runs the tests.
+        await _writeFile(p.posix.join(p.posix.dirname(item.path), name), bytes);
+      }
       return PrivacyExportResult.done;
     } finally {
       // MediaStore has its own copy now, or the save failed. Either way the

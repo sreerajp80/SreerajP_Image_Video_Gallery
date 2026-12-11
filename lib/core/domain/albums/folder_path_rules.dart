@@ -1,3 +1,5 @@
+import 'package:in_sreerajp_imgvidgal/models/album_summary.dart';
+
 /// Pure path handling for device folder albums.
 ///
 /// A folder album is not stored anywhere: it is simply every indexed item whose
@@ -45,6 +47,73 @@ class FolderPathRules {
     if (index < 0) return trimmed;
     final name = trimmed.substring(index + 1);
     return name.isEmpty ? trimmed : name;
+  }
+
+  /// Separator put between a folder's name and its parent, when two
+  /// folders share a name: "Camera · DCIM".
+  static const String parentHintSeparator = ' · ';
+
+  static final RegExp _internalRoot = RegExp(
+    r'^(/storage/emulated/\d+|/sdcard)$',
+    caseSensitive: false,
+  );
+  static final RegExp _cardRoot = RegExp(
+    r'^/storage/[0-9a-f]{4}-[0-9a-f]{4}$',
+    caseSensitive: false,
+  );
+  static final RegExp _volumePrefix = RegExp(
+    r'^(/storage/emulated/\d+|/sdcard|/storage/[0-9a-f]{4}-[0-9a-f]{4})(?=/|$)',
+    caseSensitive: false,
+  );
+
+  /// Whether [directory] is the top of the phone's storage or of a card.
+  static StorageRootKind storageRootKind(String directory) {
+    final trimmed = stripTrailingSeparators(directory.replaceAll(r'\', '/'));
+    if (_internalRoot.hasMatch(trimmed)) return StorageRootKind.internal;
+    if (_cardRoot.hasMatch(trimmed)) return StorageRootKind.sdCard;
+    return StorageRootKind.none;
+  }
+
+  /// The labels for a list of folders, keyed by directory.
+  ///
+  /// Normally a folder's label is its last path segment. When two or more
+  /// folders share that segment ("Camera" in `DCIM` and in `Pictures`),
+  /// each one also shows where it sits, below the storage top:
+  /// "Camera · DCIM", "Camera · Pictures". A folder right at the top keeps
+  /// its plain name, which still tells it apart from the others.
+  static Map<String, String> folderLabels(Iterable<String> directories) {
+    final dirs = directories.toList(growable: false);
+    final counts = <String, int>{};
+    for (final dir in dirs) {
+      final name = displayName(dir);
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    return <String, String>{
+      for (final dir in dirs) dir: _labelFor(dir, counts),
+    };
+  }
+
+  static String _labelFor(String dir, Map<String, int> counts) {
+    final name = displayName(dir);
+    if ((counts[name] ?? 0) < 2) return name;
+    final hint = parentHint(dir);
+    return hint.isEmpty ? name : '$name$parentHintSeparator$hint';
+  }
+
+  /// Where [directory] sits, below the top of its storage volume:
+  /// `/storage/emulated/0/DCIM/Camera` gives `DCIM`. Empty for a folder
+  /// right at the top.
+  static String parentHint(String directory) {
+    final parent = parentDirectory(
+      stripTrailingSeparators(directory.replaceAll(r'\', '/')),
+    );
+    final root = _volumePrefix.firstMatch(parent)?.group(0);
+    if (root == null) return parent;
+    var rest = parent.substring(root.length);
+    while (rest.startsWith(separator)) {
+      rest = rest.substring(1);
+    }
+    return rest;
   }
 
   /// Builds the `LIKE` pattern matching every path that starts inside

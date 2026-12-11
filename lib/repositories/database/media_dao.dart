@@ -64,6 +64,7 @@ class MediaDao {
     DatabaseConstants.colMediaSha256Hash,
     DatabaseConstants.colMediaPHash,
     DatabaseConstants.colMediaExifJson,
+    DatabaseConstants.colMediaExifDateTaken,
   ];
 
   /// Refreshes the Android-owned columns of an existing row.
@@ -287,15 +288,11 @@ class MediaDao {
 
       // Date range filter (on date_taken or fallback date_modified)
       if (filter.startDate != null) {
-        whereClauses.add(
-          'COALESCE(${DatabaseConstants.colMediaDateTaken}, ${DatabaseConstants.colMediaDateModified}) >= ?',
-        );
+        whereClauses.add('${DatabaseConstants.effectiveDateSql()} >= ?');
         whereArgs.add(filter.startDate!.millisecondsSinceEpoch);
       }
       if (filter.endDate != null) {
-        whereClauses.add(
-          'COALESCE(${DatabaseConstants.colMediaDateTaken}, ${DatabaseConstants.colMediaDateModified}) <= ?',
-        );
+        whereClauses.add('${DatabaseConstants.effectiveDateSql()} <= ?');
         whereArgs.add(filter.endDate!.millisecondsSinceEpoch);
       }
 
@@ -379,8 +376,7 @@ class MediaDao {
 
       // Sort Order
       final sortColumn = switch (filter.sortBy) {
-        MediaSortField.dateTaken =>
-          'COALESCE(${DatabaseConstants.colMediaDateTaken}, ${DatabaseConstants.colMediaDateModified})',
+        MediaSortField.dateTaken => DatabaseConstants.effectiveDateSql(),
         MediaSortField.dateAdded => DatabaseConstants.colMediaDateAdded,
         MediaSortField.dateModified => DatabaseConstants.colMediaDateModified,
         MediaSortField.displayName => DatabaseConstants.colMediaDisplayName,
@@ -799,6 +795,78 @@ class MediaDao {
     }
   }
 
+  /// Up to [limit] photos whose inside date has not been read yet, as
+  /// `(id, uri)` pairs. Only still photos are listed; videos and others
+  /// carry no EXIF date.
+  Future<List<({String id, String uri})>> getPhotosWithUnreadExifDate({
+    int limit = 100,
+  }) async {
+    try {
+      final db = await _db;
+      final rows = await db.query(
+        DatabaseConstants.tableMedia,
+        columns: <String>[
+          DatabaseConstants.colId,
+          DatabaseConstants.colMediaUri,
+        ],
+        where:
+            '${DatabaseConstants.colMediaExifDateTaken} IS NULL '
+            'AND ${DatabaseConstants.colMediaType} IN (?, ?) '
+            'AND ${DatabaseConstants.colMediaIsOutOfReach} = 0 '
+            'AND ${DatabaseConstants.colMediaUri} IS NOT NULL',
+        whereArgs: <Object>[MediaType.image.name, MediaType.rawImage.name],
+        limit: limit,
+      );
+      return <({String id, String uri})>[
+        for (final row in rows)
+          (
+            id: row[DatabaseConstants.colId]! as String,
+            uri: row[DatabaseConstants.colMediaUri]! as String,
+          ),
+      ];
+    } catch (e, st) {
+      throw StorageException(
+        'Failed to list photos without an inside date: $e',
+        cause: e,
+        stackTrace: st,
+      );
+    }
+  }
+
+  /// Records the inside dates read for photos, keyed by id: a time in ms,
+  /// or 0 for "this photo has no inside date".
+  ///
+  /// Returns how many photos got a real date, so the caller knows whether
+  /// the timeline needs to reload.
+  Future<int> setExifDates(Map<String, int> msById) async {
+    if (msById.isEmpty) return 0;
+    try {
+      final db = await _db;
+      return await db.transaction((txn) async {
+        final batch = txn.batch();
+        var dated = 0;
+        for (final entry in msById.entries) {
+          final ms = entry.value > 0 ? entry.value : 0;
+          if (ms > 0) dated++;
+          batch.update(
+            DatabaseConstants.tableMedia,
+            <String, Object>{DatabaseConstants.colMediaExifDateTaken: ms},
+            where: '${DatabaseConstants.colId} = ?',
+            whereArgs: <Object>[entry.key],
+          );
+        }
+        await batch.commit(noResult: true);
+        return dated;
+      });
+    } catch (e, st) {
+      throw StorageException(
+        'Failed to save inside dates: $e',
+        cause: e,
+        stackTrace: st,
+      );
+    }
+  }
+
   /// Stores parsed EXIF metadata, and the GPS fix it carries.
   ///
   /// The viewer parses EXIF the first time a photo's details are opened, then
@@ -818,6 +886,14 @@ class MediaDao {
       }
       if (exif?.longitude != null) {
         values[DatabaseConstants.colMediaLongitude] = exif!.longitude;
+      }
+      // The date inside the photo also sets the timeline date (see
+      // colMediaExifDateTaken). Only a real date is written here; "no date"
+      // is left for the background reader to record.
+      final taken = exif?.dateTimeOriginal;
+      if (taken != null && taken.millisecondsSinceEpoch > 0) {
+        values[DatabaseConstants.colMediaExifDateTaken] =
+            taken.millisecondsSinceEpoch;
       }
 
       await db.update(
@@ -927,10 +1003,7 @@ class MediaDao {
               ${DatabaseConstants.colMediaPath},
               REPLACE(${DatabaseConstants.colMediaPath}, '$separator', '')
             ) AS directory,
-            COALESCE(
-              ${DatabaseConstants.colMediaDateTaken},
-              ${DatabaseConstants.colMediaDateModified}
-            ) AS sort_key
+            ${DatabaseConstants.effectiveDateSql()} AS sort_key
           FROM ${DatabaseConstants.tableMedia}
           WHERE ${DatabaseConstants.visibleMediaCondition()}
         )

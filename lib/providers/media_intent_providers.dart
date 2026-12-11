@@ -41,6 +41,29 @@ final externalMediaItemProvider = Provider.family<MediaItem?, String>((
   return registry[id];
 });
 
+/// The viewer id that a fresh "Open with" launch opened, or null.
+///
+/// When the app was started only to show one file, back on that viewer
+/// returns to the app that asked, as other galleries do, instead of dropping
+/// the user into this gallery's timeline. A link that arrives while the app
+/// is already open never sets this, so back works as usual there.
+class OpenWithLaunchController extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  /// Records the viewer id opened by the launch link.
+  void markLaunch(String mediaId) => state = mediaId;
+
+  /// Forgets it, once the user has left that viewer.
+  void clear() => state = null;
+}
+
+/// Holds the viewer id opened by a fresh "Open with" launch.
+final openWithLaunchProvider =
+    NotifierProvider<OpenWithLaunchController, String?>(
+      OpenWithLaunchController.new,
+    );
+
 /// What happened to one "open with" link from another app.
 enum MediaIntentOutcome {
   /// The viewer opened it.
@@ -64,6 +87,7 @@ class MediaIntentController {
   final MediaRepository _repository;
   final ExternalMediaRegistry _registry;
   final void Function(String location) _open;
+  final void Function(String mediaId)? _onLaunchOpened;
 
   StreamSubscription<MediaIntentData>? _subscription;
 
@@ -72,27 +96,37 @@ class MediaIntentController {
     required MediaRepository repository,
     required ExternalMediaRegistry registry,
     required void Function(String location) open,
+    void Function(String mediaId)? onLaunchOpened,
   }) : _service = service,
        _repository = repository,
        _registry = registry,
-       _open = open;
+       _open = open,
+       _onLaunchOpened = onLaunchOpened;
 
   /// Handles the launch link, then every later one. Call once.
   Future<void> start({
     required void Function(MediaIntentOutcome outcome) onProblem,
   }) async {
-    Future<void> handleAndReport(MediaIntentData data) async {
-      final outcome = await handle(data);
+    Future<void> handleAndReport(
+      MediaIntentData data, {
+      bool isLaunch = false,
+    }) async {
+      final outcome = await handle(data, isLaunch: isLaunch);
       if (outcome != MediaIntentOutcome.opened) onProblem(outcome);
     }
 
     final initial = await _service.getInitialMediaIntent();
-    if (initial != null) await handleAndReport(initial);
+    if (initial != null) await handleAndReport(initial, isLaunch: true);
     _subscription = _service.incomingIntents.listen(handleAndReport);
   }
 
   /// Opens one link and says what happened.
-  Future<MediaIntentOutcome> handle(MediaIntentData data) async {
+  ///
+  /// [isLaunch] is true only for the link the app was started with.
+  Future<MediaIntentOutcome> handle(
+    MediaIntentData data, {
+    bool isLaunch = false,
+  }) async {
     if (data.refused) {
       AppLogger.info('A shared link was refused by the link rules');
       return MediaIntentOutcome.refused;
@@ -100,6 +134,7 @@ class MediaIntentController {
     try {
       final item = await _service.resolveMediaItem(data, _repository);
       _registry.register(item);
+      if (isLaunch) _onLaunchOpened?.call(item.id);
       _open(mediaViewerPath(item.id));
       return MediaIntentOutcome.opened;
     } catch (error, stackTrace) {
@@ -126,6 +161,7 @@ final mediaIntentControllerProvider = Provider<MediaIntentController>((ref) {
     repository: ref.watch(mediaRepositoryProvider),
     registry: ref.watch(externalMediaRegistryProvider.notifier),
     open: (location) => appRouter.push(location),
+    onLaunchOpened: ref.read(openWithLaunchProvider.notifier).markLaunch,
   );
   ref.onDispose(controller.dispose);
   return controller;

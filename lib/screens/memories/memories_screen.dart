@@ -87,7 +87,7 @@ class _MemoriesList extends StatelessWidget {
     return Consumer(
       builder: (context, ref, _) {
         // Same density as the timeline, so the two tabs look alike.
-        final columns = ref.watch(gridColumnCountProvider);
+        final columns = ref.watch(effectiveGridColumnCountProvider);
 
         void open(MediaItem item) => context.push(mediaViewerPath(item.id));
 

@@ -56,7 +56,7 @@ class AlbumMediaGrid extends ConsumerWidget {
 
     // The same column count the timeline uses, so the whole app keeps one grid
     // density rather than each screen picking its own.
-    final columns = ref.watch(gridColumnCountProvider);
+    final columns = ref.watch(effectiveGridColumnCountProvider);
     final selected = selectable
         ? ref.watch(selectionProvider)
         : const <String>{};
